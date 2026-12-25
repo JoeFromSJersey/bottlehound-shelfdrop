@@ -10,7 +10,15 @@ import {
   DEMO_STORE_ID,
 } from '../lib/demoSeed.js';
 
-const DATA_DIR = path.join(process.cwd(), 'data');
+function resolveDataDir(): string {
+  if (process.env.SHELFDROP_DATA_DIR) return process.env.SHELFDROP_DATA_DIR;
+  if (process.env.AWS_LAMBDA_HTTP_ENDPOINT || process.env.AWS_EXECUTION_ENV) {
+    return '/tmp/shelfdrop-data';
+  }
+  return path.join(process.cwd(), 'data');
+}
+
+const DATA_DIR = resolveDataDir();
 const DATA_FILE = path.join(DATA_DIR, 'shelfdrop-store.json');
 
 interface SessionUser {
@@ -46,9 +54,7 @@ function empty(): Persisted {
 function load(): Persisted {
   try {
     if (!existsSync(DATA_FILE)) {
-      const data = empty();
-      save(data);
-      return data;
+      return empty();
     }
     const raw = readFileSync(DATA_FILE, 'utf8');
     const parsed = JSON.parse(raw) as Persisted;
@@ -60,15 +66,17 @@ function load(): Persisted {
     }
     return parsed;
   } catch {
-    const data = empty();
-    save(data);
-    return data;
+    return empty();
   }
 }
 
 function save(data: Persisted): void {
-  mkdirSync(DATA_DIR, { recursive: true });
-  writeFileSync(DATA_FILE, JSON.stringify(data, null, 2), 'utf8');
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(DATA_FILE, JSON.stringify(data, null, 2), 'utf8');
+  } catch {
+    // Read-only or ephemeral compute (Amplify): keep state in memory only.
+  }
 }
 
 let state = load();

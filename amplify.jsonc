@@ -1,6 +1,11 @@
 {
   "name": "shelfdrop",
   "spa_fallback": "/index.html",
+  "routes": {
+    "/s/*": { "to": "/index.html", "status": 200 },
+    "/cost": { "to": "/index.html", "status": 200 },
+    "/dashboard": { "to": "/index.html", "status": 200 }
+  },
   "deploy": {
     "install": "npm ci",
     "build": "npm run build",
