@@ -1,0 +1,61 @@
+import { memoryStore } from '../store/memoryStore.js';
+import type { Drop, Store } from '../types.js';
+import { signWebhookPayload } from './webhook.js';
+
+export type WebhookEvent = 'drop.published' | 'drop.status_changed';
+
+export async function dispatchWebhook(
+  store: Store,
+  event: WebhookEvent,
+  drop: Drop,
+): Promise<void> {
+  if (!store.webhookUrl) return;
+  const secret = store.webhookSecret ?? '';
+  const payload = {
+    event,
+    store: { slug: store.slug, name: store.name },
+    drop: {
+      id: drop.id,
+      bottleName: drop.bottleName,
+      status: drop.status,
+      priceCents: drop.priceCents,
+      updatedAt: drop.updatedAt,
+    },
+    sentAt: new Date().toISOString(),
+  };
+  const body = JSON.stringify(payload);
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    'user-agent': 'ShelfDrop-Webhook/0.1',
+  };
+  if (secret) {
+    headers['x-shelfdrop-signature'] = signWebhookPayload(secret, body);
+  }
+
+  let success = false;
+  let statusCode: number | null = null;
+  let responseBody = '';
+
+  try {
+    const res = await fetch(store.webhookUrl, {
+      method: 'POST',
+      headers,
+      body,
+      signal: AbortSignal.timeout(10000),
+    });
+    statusCode = res.status;
+    responseBody = (await res.text()).slice(0, 500);
+    success = res.ok;
+  } catch (err) {
+    responseBody = err instanceof Error ? err.message : 'Request failed';
+  }
+
+  memoryStore.addWebhookDelivery({
+    storeId: store.id,
+    event,
+    payload,
+    success,
+    statusCode,
+    responseBody,
+  });
+}

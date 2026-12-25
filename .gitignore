@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Amplify Gen 3
+.amplify/
+.secrets/
+amplify.local.json
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Local data
+data/
+*.local.json
+
+# Build
+dist/
+dist-server/
+
+# OS / IDE
+.DS_Store
+*.log
+.vscode/
+.idea/
+
+# Test
+coverage/
