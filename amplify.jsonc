@@ -1,0 +1,23 @@
+{
+  "name": "shelfdrop",
+  "spa_fallback": "/index.html",
+  "deploy": {
+    "install": "npm ci",
+    "build": "npm run build",
+    "output_directory": ".amplify"
+  },
+  "env": {
+    "production": {},
+    "preview": {}
+  },
+  "backend": {
+    "enabled": true
+  },
+  "servers": {
+    "api": {
+      "entrypoint": "dist-server/index.js",
+      "routes": ["/api"],
+      "static_directory": "dist"
+    }
+  }
+}
