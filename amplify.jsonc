@@ -11,7 +11,10 @@
     "preview": {}
   },
   "backend": {
-    "enabled": true
+    "auth": {
+      "appName": "ShelfDrop",
+      "emailAndPassword": { "enabled": true }
+    }
   },
   "servers": {
     "api": {
