@@ -13,7 +13,7 @@ async function ownerFetch(path: string, init: RequestInit = {}): Promise<Respons
   const headers = new Headers(init.headers);
   const auth = await authHeaders();
   for (const [k, v] of Object.entries(auth)) headers.set(k, v);
-  return fetch(`${API}${path}`, { ...init, headers });
+  return fetch(`${API}${path}`, { ...init, headers, credentials: 'include' });
 }
 
 export const api = {

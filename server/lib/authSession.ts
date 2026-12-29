@@ -31,10 +31,11 @@ export async function resolveAuthUser(req: Request): Promise<AuthUser | null> {
     headers: forwardHeaders,
     cookies: req.headers.cookie,
   });
-  const { data, error } = await auth.getUser();
-  if (error || !data.user?.id) return null;
+  const { data, error } = await auth.getSession();
+  const user = data.session?.user;
+  if (error || !user?.id) return null;
   return {
-    id: data.user.id,
-    email: data.user.email ?? '',
+    id: user.id,
+    email: user.email ?? '',
   };
 }

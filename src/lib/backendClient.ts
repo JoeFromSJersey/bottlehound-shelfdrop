@@ -23,7 +23,7 @@ export async function getBackendClient(): Promise<BackendClient | null> {
       const cfg = await loadConfig();
       if (!cfg) return null;
       client = createClient(cfg.backendUrl, cfg.publishableKey, {
-        auth: { authMode: 'token', sessionStore: 'localStorage' },
+        auth: { authMode: 'token', sessionStore: 'cookie' },
       });
       return client;
     })();
