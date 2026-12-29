@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   BedrockRuntimeClient,
   InvokeModelCommand,
@@ -9,7 +10,12 @@ export function mockExtractFromImage(
   buffer: Buffer,
   filename?: string,
 ): ExtractedBottle {
-  const seed = buffer.length + (filename?.length ?? 0);
+  const digest = createHash('sha256').update(buffer).digest();
+  const seed =
+    buffer.length +
+    (filename?.length ?? 0) +
+    digest.readUInt32BE(0) +
+    digest.readUInt32BE(4);
   const styles = ['Bourbon', 'Rye', 'Single Malt', 'Wheated Bourbon', 'Bottled-in-Bond'];
   const distilleries = [
     'Pine Barrens Distilling',

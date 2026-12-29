@@ -16,7 +16,7 @@ export function createDemoStore(): Store {
     city: 'Medford',
     state: 'NJ',
     address: '12 Oak Lane, Medford, NJ 08055',
-    hours: 'Mon–Sat 10am–8pm · Sun 11am–6pm',
+    hours: 'Mon-Sat 10am-8pm · Sun 11am-6pm',
     accentColor: '#D98A2B',
     webhookUrl: null,
     webhookSecret: null,

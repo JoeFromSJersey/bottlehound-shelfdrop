@@ -1,11 +1,6 @@
 import type { DropStatus } from '../types';
 
-export function formatPrice(cents: number): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-  }).format(cents / 100);
-}
+export { formatPrice, centsToDollarField, dollarsToCents } from './money';
 
 export function statusLabel(status: DropStatus): string {
   switch (status) {

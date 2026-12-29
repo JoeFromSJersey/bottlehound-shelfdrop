@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AgeNotice } from '../components/AgeNotice';
+import { PriceField } from '../components/PriceField';
 import { SnapToDrop } from '../components/SnapToDrop';
 import { StatusBadge } from '../components/StatusBadge';
 import { api } from '../lib/api';
@@ -152,14 +153,11 @@ export function ShelfPage() {
                   onChange={(e) => setDraft({ ...draft, bottleName: e.target.value })}
                 />
               </div>
-              <div className="field">
-                <label>Price (cents)</label>
-                <input
-                  type="number"
-                  value={draft.priceCents}
-                  onChange={(e) => setDraft({ ...draft, priceCents: Number(e.target.value) })}
-                />
-              </div>
+              <PriceField
+                id="demo-publish-price"
+                cents={draft.priceCents}
+                onChangeCents={(priceCents) => setDraft({ ...draft, priceCents })}
+              />
             </div>
             <button type="button" className="btn btn-primary" onClick={() => void publishDemoDrop()}>
               Add to demo shelf

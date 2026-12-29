@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { PriceField } from '../components/PriceField';
 import { SnapToDrop } from '../components/SnapToDrop';
 import { StatusBadge } from '../components/StatusBadge';
 import { api } from '../lib/api';
@@ -63,7 +64,7 @@ export function DashboardPage() {
     try {
       if (mode === 'signup') {
         await api.signUp(email, password);
-        setMessage('Account created — sign in below.');
+        setMessage('Account created. Sign in below.');
         setMode('signin');
         return;
       }
@@ -203,7 +204,7 @@ export function DashboardPage() {
           </div>
           <div className="field">
             <label>Hours</label>
-            <input name="hours" placeholder="Mon–Sat 10–8" />
+            <input name="hours" placeholder="Mon-Sat 10-8" />
           </div>
           <button type="submit" className="btn btn-primary">
             Save store profile
@@ -230,26 +231,48 @@ export function DashboardPage() {
                 <SnapToDrop onDraft={(d) => setDraft({ ...d, priceCents: d.priceCents })} />
                 <form className="card" onSubmit={(e) => void publishDrop(e)}>
                   <h3>Publish drop</h3>
-                  {Object.entries(draft).map(([key, val]) =>
-                    key === 'priceCents' ? (
-                      <div className="field" key={key}>
-                        <label>Price (cents)</label>
-                        <input
-                          type="number"
-                          value={draft.priceCents}
-                          onChange={(e) => setDraft({ ...draft, priceCents: Number(e.target.value) })}
-                        />
-                      </div>
-                    ) : (
-                      <div className="field" key={key}>
-                        <label>{key}</label>
-                        <input
-                          value={String(val)}
-                          onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-                        />
-                      </div>
-                    ),
-                  )}
+                  <div className="field">
+                    <label>Bottle name</label>
+                    <input
+                      value={draft.bottleName}
+                      onChange={(e) => setDraft({ ...draft, bottleName: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Distillery</label>
+                    <input
+                      value={draft.distillery}
+                      onChange={(e) => setDraft({ ...draft, distillery: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid-2">
+                    <div className="field">
+                      <label>Style</label>
+                      <input
+                        value={draft.style}
+                        onChange={(e) => setDraft({ ...draft, style: e.target.value })}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Proof</label>
+                      <input
+                        value={draft.proof}
+                        onChange={(e) => setDraft({ ...draft, proof: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label>Age statement</label>
+                    <input
+                      value={draft.ageStatement}
+                      onChange={(e) => setDraft({ ...draft, ageStatement: e.target.value })}
+                    />
+                  </div>
+                  <PriceField
+                    id="publish-price"
+                    cents={draft.priceCents}
+                    onChangeCents={(priceCents) => setDraft({ ...draft, priceCents })}
+                  />
                   <button type="submit" className="btn btn-primary">
                     Publish to shelf
                   </button>
@@ -282,7 +305,8 @@ export function DashboardPage() {
                         }}
                       >
                         <span>
-                          {drop.bottleName} — {formatPrice(drop.priceCents)} <StatusBadge status={drop.status} />
+                          {drop.bottleName} · {formatPrice(drop.priceCents)}{' '}
+                          <StatusBadge status={drop.status} />
                         </span>
                         <button type="button" className="btn btn-ghost" onClick={() => void cycleStatus(drop)}>
                           Toggle
