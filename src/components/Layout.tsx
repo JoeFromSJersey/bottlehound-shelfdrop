@@ -1,7 +1,10 @@
-import { Link, Outlet } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import { HeaderPartnerMark } from './HeaderBranding';
 
 export function Layout() {
+  const { pathname } = useLocation();
+  const isHome = pathname === '/';
+
   return (
     <>
       <header className="site-header">
@@ -12,7 +15,10 @@ export function Layout() {
           <nav className="site-nav" aria-label="Main">
             <Link to="/cost">Costs</Link>
             <Link to="/dashboard">Store dashboard</Link>
-            <Link to="/s/pine-barrens-spirits" className="btn btn-primary btn-nav-cta">
+            <Link
+              to="/s/pine-barrens-spirits"
+              className={`btn btn-primary btn-nav-cta${isHome ? ' btn-nav-cta-home' : ''}`}
+            >
               Explore Demo Store
             </Link>
           </nav>

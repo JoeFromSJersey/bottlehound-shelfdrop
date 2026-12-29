@@ -1,11 +1,24 @@
 import { createHash } from 'node:crypto';
 import {
   BedrockRuntimeClient,
-  InvokeModelCommand,
+  ConverseCommand,
 } from '@aws-sdk/client-bedrock-runtime';
+import { fromNodeProviderChain } from '@aws-sdk/credential-providers';
 import type { ExtractedBottle } from '../types.js';
+import { allowMockExtractor, isDeployedRuntime } from './runtime.js';
 
-/** Deterministic mock when Bedrock is not configured or image has no useful signal. */
+export class ExtractError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly cause?: unknown,
+  ) {
+    super(message);
+    this.name = 'ExtractError';
+  }
+}
+
+/** Deterministic mock for local dev/tests only (SHELFDROP_ALLOW_MOCK_EXTRACTOR=1). */
 export function mockExtractFromImage(
   buffer: Buffer,
   filename?: string,
@@ -25,7 +38,7 @@ export function mockExtractFromImage(
   ];
   const names = [
     'Heritage Small Batch',
-    'Cooper\'s Cut',
+    "Cooper's Cut",
     'Amber Line Reserve',
     'Stillhouse Select',
   ];
@@ -46,7 +59,7 @@ export function mockExtractFromImage(
   };
 }
 
-function parseJsonFromModelText(text: string): ExtractedBottle | null {
+export function parseJsonFromModelText(text: string): ExtractedBottle | null {
   const match = text.match(/\{[\s\S]*\}/);
   if (!match) return null;
   try {
@@ -57,11 +70,16 @@ function parseJsonFromModelText(text: string): ExtractedBottle | null {
         : typeof raw.price === 'string'
           ? Math.round(parseFloat(raw.price.replace(/[^0-9.]/g, '')) * 100)
           : null;
+    const proofVal = raw.proof;
+    const proof =
+      typeof proofVal === 'number'
+        ? String(proofVal)
+        : String(raw.proof ?? '');
     return {
-      bottleName: String(raw.bottleName ?? raw.name ?? 'Unknown Bottle').slice(0, 120),
-      distillery: String(raw.distillery ?? raw.producer ?? 'Unknown Distillery').slice(0, 120),
+      bottleName: String(raw.bottleName ?? raw.name ?? '').slice(0, 120),
+      distillery: String(raw.distillery ?? raw.producer ?? '').slice(0, 120),
       style: String(raw.style ?? 'Spirits').slice(0, 80),
-      proof: String(raw.proof ?? ''),
+      proof,
       ageStatement: String(raw.ageStatement ?? raw.age ?? 'NAS').slice(0, 40),
       priceCents: price && !Number.isNaN(price) ? price : null,
     };
@@ -70,68 +88,113 @@ function parseJsonFromModelText(text: string): ExtractedBottle | null {
   }
 }
 
+function bedrockConfigured(): boolean {
+  return Boolean(process.env.BEDROCK_MODEL_ID);
+}
+
+function resolveBedrockRegion(): string {
+  const fallback = 'us-east-1'; // pragma: allowlist secret
+  return process.env.BEDROCK_REGION ?? process.env.AWS_REGION ?? fallback;
+}
+
+function imageFormat(mimeType: string): 'jpeg' | 'png' | 'webp' {
+  if (mimeType.includes('png')) return 'png';
+  if (mimeType.includes('webp')) return 'webp';
+  return 'jpeg';
+}
+
+const EXTRACT_PROMPT = `You read in-store whiskey/spirits shelf tag photos.
+If the image shows a bottle or shelf tag with product details, return ONLY valid JSON with keys:
+bottleName, distillery, style, proof, ageStatement, priceCents (integer USD cents, or null).
+If there is no whiskey/spirits bottle or shelf tag, return ONLY: {"noBottle":true}
+No markdown or extra text.`;
+
 export async function extractBottleFromImage(
   buffer: Buffer,
   mimeType: string,
   filename?: string,
-): Promise<{ data: ExtractedBottle; source: 'bedrock' | 'mock' }> {
-  const modelId = process.env.BEDROCK_MODEL_ID;
-  const region = process.env.AWS_REGION ?? process.env.BEDROCK_REGION;
-
-  const hasCreds =
-    process.env.AWS_ACCESS_KEY_ID ||
-    process.env.AWS_PROFILE ||
-    process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI ||
-    process.env.AWS_WEB_IDENTITY_TOKEN_FILE;
-
-  if (!modelId || !hasCreds || !region) {
-    return { data: mockExtractFromImage(buffer, filename), source: 'mock' };
+): Promise<
+  | { data: ExtractedBottle; source: 'bedrock' }
+  | { data: ExtractedBottle; source: 'mock' }
+  | { noBottle: true; source: 'bedrock' }
+> {
+  if (!bedrockConfigured()) {
+    if (allowMockExtractor()) {
+      return { data: mockExtractFromImage(buffer, filename), source: 'mock' };
+    }
+    console.error('[extract] BEDROCK_MODEL_ID is not set');
+    throw new ExtractError(
+      'Photo reading is not configured on this server. Enter bottle details manually.',
+      'bedrock_not_configured',
+    );
   }
+
+  const region = resolveBedrockRegion();
+  const modelId = process.env.BEDROCK_MODEL_ID!;
 
   try {
-    const client = new BedrockRuntimeClient({ region });
-    const b64 = buffer.toString('base64');
-    const format = mimeType.includes('png') ? 'png' : 'jpeg';
-    const body = JSON.stringify({
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              image: { format, source: { bytes: b64 } },
-            },
-            {
-              text: `You extract whiskey/spirits shelf tag details from a photo. Return ONLY valid JSON with keys: bottleName, distillery, style, proof, ageStatement, priceCents (integer USD cents, or null). No markdown.`,
-            },
-          ],
-        },
-      ],
-      inferenceConfig: { maxTokens: 512, temperature: 0.1 },
+    const client = new BedrockRuntimeClient({
+      region,
+      credentials: fromNodeProviderChain(),
     });
-
-    const cmd = new InvokeModelCommand({
-      modelId,
-      contentType: 'application/json',
-      accept: 'application/json',
-      body: new TextEncoder().encode(body),
-    });
-    const res = await client.send(cmd);
-    const decoded = new TextDecoder().decode(res.body);
-    const outer = JSON.parse(decoded) as {
-      output?: { message?: { content?: Array<{ text?: string }> } };
-      content?: Array<{ text?: string }>;
-    };
-    const text =
-      outer.output?.message?.content?.[0]?.text ??
-      outer.content?.[0]?.text ??
-      decoded;
-  const parsed = parseJsonFromModelText(text);
-    if (parsed) {
+    const res = await client.send(
+      new ConverseCommand({
+        modelId,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                image: { format: imageFormat(mimeType), source: { bytes: buffer } },
+              },
+              { text: EXTRACT_PROMPT },
+            ],
+          },
+        ],
+        inferenceConfig: { maxTokens: 512, temperature: 0.1 },
+      }),
+    );
+    const text = res.output?.message?.content?.find((c) => 'text' in c)?.text ?? '';
+    const match = text.match(/\{[\s\S]*\}/);
+    if (match) {
+      try {
+        const raw = JSON.parse(match[0]) as { noBottle?: boolean };
+        if (raw.noBottle === true) {
+          return { noBottle: true, source: 'bedrock' };
+        }
+      } catch {
+        /* continue */
+      }
+    }
+    const parsed = parseJsonFromModelText(text);
+    if (parsed?.bottleName) {
       return { data: parsed, source: 'bedrock' };
     }
-  } catch {
-    // fall through to mock
+    if (isDeployedRuntime()) {
+      console.error('[extract] Bedrock returned unusable JSON:', text.slice(0, 500));
+      throw new ExtractError(
+        'We could not read this photo clearly. Try better lighting, fill the frame with the label, or enter details by hand.',
+        'bedrock_unreadable',
+      );
+    }
+  } catch (err) {
+    if (err instanceof ExtractError) throw err;
+    console.error('[extract] Bedrock error:', err);
+    if (allowMockExtractor()) {
+      return { data: mockExtractFromImage(buffer, filename), source: 'mock' };
+    }
+    throw new ExtractError(
+      'Photo reading is temporarily unavailable. Enter details manually or try again in a moment.',
+      'bedrock_error',
+      err,
+    );
   }
 
-  return { data: mockExtractFromImage(buffer, filename), source: 'mock' };
+  if (allowMockExtractor()) {
+    return { data: mockExtractFromImage(buffer, filename), source: 'mock' };
+  }
+  throw new ExtractError(
+    'We could not read this photo clearly. Try again or enter details by hand.',
+    'bedrock_unreadable',
+  );
 }

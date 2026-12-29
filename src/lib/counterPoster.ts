@@ -27,34 +27,34 @@ export async function paintCounterPoster(
 
   ctx.fillStyle = '#11100E';
   ctx.textAlign = 'center';
-  ctx.font = '700 48px "Libre Baskerville", Georgia, serif';
-  wrapCenter(ctx, store.name, w / 2, 88, w - 80, 52);
+  ctx.font = '700 64px "Libre Baskerville", Georgia, serif';
+  wrapCenter(ctx, store.name, w / 2, 96, w - 64, 68);
 
-  ctx.font = '600 28px "DM Sans", system-ui, sans-serif';
+  ctx.font = '600 26px "DM Sans", system-ui, sans-serif';
   ctx.fillStyle = '#3a3228';
-  ctx.fillText(posterHeadline(), w / 2, 168);
+  ctx.fillText(posterHeadline(), w / 2, 196);
 
   const qrSize = 340;
   const qrX = (w - qrSize) / 2;
-  const qrY = 200;
+  const qrY = 228;
   const border = 6;
   ctx.strokeStyle = '#11100E';
   ctx.lineWidth = border;
   ctx.strokeRect(qrX - 16, qrY - 16, qrSize + 32, qrSize + 32);
   ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
 
-  const logoSize = 72;
-  const logoY = qrY + qrSize + 48;
+  const logoSize = 112;
+  const logoY = qrY + qrSize + 40;
   ctx.drawImage(bearLogo, w / 2 - logoSize / 2, logoY, logoSize, logoSize);
 
   ctx.font = '600 22px "DM Sans", system-ui, sans-serif';
   ctx.fillStyle = '#11100E';
-  ctx.fillText('Powered by Bottle Hound', w / 2, logoY + logoSize + 36);
+  ctx.fillText('Powered by Bottle Hound', w / 2, logoY + logoSize + 32);
 
   const shortUrl = shortShelfHostname(shelfPageUrl);
   ctx.font = '500 20px "DM Sans", system-ui, sans-serif';
   ctx.fillStyle = '#555';
-  ctx.fillText(shortUrl, w / 2, logoY + logoSize + 72);
+  ctx.fillText(shortUrl, w / 2, logoY + logoSize + 64);
 
   ctx.font = '400 16px "DM Sans", system-ui, sans-serif';
   ctx.fillStyle = '#777';

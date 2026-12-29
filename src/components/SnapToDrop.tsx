@@ -34,6 +34,7 @@ export function SnapToDrop({ onDraft }: Props) {
     if (!file) return;
     setLoading(true);
     setError(null);
+    setSource(null);
     try {
       const { data, source: src } = await api.extractPhoto(file);
       setSource(src);
@@ -42,6 +43,7 @@ export function SnapToDrop({ onDraft }: Props) {
         priceCents: data.priceCents ?? 4999,
       });
     } catch (e) {
+      setSource(null);
       setError(e instanceof Error ? e.message : 'Extraction failed');
     } finally {
       setLoading(false);
@@ -125,13 +127,19 @@ export function SnapToDrop({ onDraft }: Props) {
         </div>
       </div>
 
-      {source && (
+      {source && !error && (
         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.75rem' }}>
           Extracted via{' '}
-          {source === 'bedrock' ? 'Amazon Bedrock vision' : 'local demo extractor (no AWS vision in this environment)'}
+          {source === 'bedrock'
+            ? 'Amazon Bedrock vision'
+            : 'local demo extractor (opt-in dev mode only)'}
         </p>
       )}
-      {error && <p style={{ color: '#f0ad4e', marginTop: '0.5rem' }}>{error}</p>}
+      {error && (
+        <p className="snap-extract-error" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

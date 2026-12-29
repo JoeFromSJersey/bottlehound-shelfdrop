@@ -168,6 +168,19 @@ h3 {
   .btn-nav-cta {
     margin-left: auto;
   }
+
+  .btn-nav-cta-home {
+    display: none;
+  }
+}
+
+.snap-extract-error {
+  color: #c45c26;
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
+  background: rgba(196, 92, 38, 0.08);
+  border-radius: 8px;
+  font-size: 0.9rem;
 }
 
 .snap-actions {

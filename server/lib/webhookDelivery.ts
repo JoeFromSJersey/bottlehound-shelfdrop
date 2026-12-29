@@ -1,4 +1,4 @@
-import { memoryStore } from '../store/memoryStore.js';
+import { getShelfStore } from '../store/shelfStore.js';
 import type { Drop, Store } from '../types.js';
 import { signWebhookPayload } from './webhook.js';
 
@@ -50,7 +50,8 @@ export async function dispatchWebhook(
     responseBody = err instanceof Error ? err.message : 'Request failed';
   }
 
-  memoryStore.addWebhookDelivery({
+  const shelf = await getShelfStore();
+  await shelf.addWebhookDelivery({
     storeId: store.id,
     event,
     payload,

@@ -2,8 +2,19 @@ import { v4 as uuid } from 'uuid';
 import type { Drop, Store } from '../types.js';
 
 export const DEMO_STORE_ID = 'demo-pine-barrens-spirits';
+/** Stable UUID used in Postgres for the demo shelf. */
+export const DEMO_STORE_UUID = 'a1111111-1111-4111-8111-111111111111';
 export const DEMO_OWNER_ID = 'demo-owner';
 export const DEMO_SLUG = 'pine-barrens-spirits';
+
+export const DEMO_DROP_IDS = [
+  'b1111111-1111-4111-8111-111111111101',
+  'b1111111-1111-4111-8111-111111111102',
+  'b1111111-1111-4111-8111-111111111103',
+  'b1111111-1111-4111-8111-111111111104',
+  'b1111111-1111-4111-8111-111111111105',
+  'b1111111-1111-4111-8111-111111111106',
+] as const;
 
 const now = () => new Date().toISOString();
 
@@ -84,11 +95,18 @@ export function createDemoDrops(storeId: string): Drop[] {
     },
   ];
 
-  return items.map((d) => ({
-    id: uuid(),
+  return items.map((d, i) => ({
+    id:
+      storeId === DEMO_STORE_UUID || storeId === DEMO_STORE_ID
+        ? DEMO_DROP_IDS[i]
+        : uuid(),
     storeId,
     ...d,
     createdAt: base,
     updatedAt: base,
   }));
+}
+
+export function createPostgresDemoStore(): Store {
+  return { ...createDemoStore(), id: DEMO_STORE_UUID };
 }

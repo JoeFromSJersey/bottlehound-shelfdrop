@@ -22,8 +22,8 @@ export function CostPage() {
               <td>$0 / mo</td>
             </tr>
             <tr>
-              <td style={{ padding: '0.5rem 0' }}>Amplify Postgres + Auth + Data API (free tier allocation)</td>
-              <td>$0 / mo at alpha scale</td>
+              <td style={{ padding: '0.5rem 0' }}>Amplify Gen 3 Postgres (1 backend capacity unit on preview/prod)</td>
+              <td>See database line below</td>
             </tr>
             <tr>
               <td style={{ padding: '0.5rem 0' }}>Social cards &amp; QR posters (client-side Canvas)</td>
@@ -40,14 +40,35 @@ export function CostPage() {
       <section className="card" style={{ marginTop: '1rem' }}>
         <h2>Variable: Amazon Bedrock vision (Snap-to-Drop)</h2>
         <p>
-          When a store owner uploads a shelf photo, the Node API calls Amazon Bedrock on the server, never from the
-          browser. If credentials are absent (local demo, judges, or CI), a deterministic mock extractor fills the draft
-          card so the flow never errors.
+          When a store owner uploads a shelf photo, the Node API calls Amazon Bedrock vision on the server, never from the
+          browser. Deployed environments return a clear error if reading fails; a deterministic mock exists only for local
+          development and tests when <code>SHELFDROP_ALLOW_MOCK_EXTRACTOR=1</code>.
         </p>
         <p style={{ color: 'var(--text-muted)' }}>
-          <strong>Illustrative estimate:</strong> Amazon Nova Lite vision at roughly $0.06 per 1,000 input images (pricing
-          varies by region and model). A shop snapping 200 bottles per month is about <strong>$0.01</strong> in model fees,
-          far below design-tool subscriptions.
+          <strong>Per photo (example US East):</strong> Amazon Nova Lite on-demand pricing is about{' '}
+          <strong>$0.00006 per image input</strong> plus <strong>$0.00024 per 1K output tokens</strong> (each read uses a
+          small JSON payload, typically well under one cent). Source:{' '}
+          <a href="https://aws.amazon.com/bedrock/pricing/" rel="noreferrer">
+            AWS Bedrock pricing
+          </a>
+          . Public <code>/api/extract</code> is rate limited (12 requests per minute per IP, 5&nbsp;MB max, JPEG/PNG/WebP
+          only).
+        </p>
+      </section>
+
+      <section className="card" style={{ marginTop: '1rem' }}>
+        <h2>Amplify Postgres (managed database)</h2>
+        <p style={{ color: 'var(--text-muted)' }}>
+          ShelfDrop stores, drops, and webhook delivery logs live in Amplify Gen 3 Postgres (not ephemeral{' '}
+          <code>/tmp</code> files). This preview runs at <strong>1 Max Backend Capacity Unit</strong>. AWS Amplify
+          application hosting includes a monthly free tier; database capacity beyond that tier is billed per capacity unit.
+          Check the current rate on the{' '}
+          <a href="https://aws.amazon.com/amplify/pricing/" rel="noreferrer">
+            Amplify pricing page
+          </a>{' '}
+          under backend/database capacity for your region. At hackathon and early indie traffic (a few thousand shelf
+          views and dozens of writes per day), expect roughly <strong>$1 to $5 per month</strong> all-in for the database
+          line item, not zero once the app stays warm 24/7.
         </p>
       </section>
 

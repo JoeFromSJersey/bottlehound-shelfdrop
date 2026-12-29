@@ -121,6 +121,13 @@ export function ShelfPage() {
                 >
                   {manageMode ? 'Hide demo controls' : 'Try demo owner controls'}
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => void api.resetDemo().then(() => load())}
+                >
+                  Restore default demo shelf
+                </button>
                 <a
                   className="btn btn-ghost"
                   href={`/api/stores/${slug}/drops.json`}

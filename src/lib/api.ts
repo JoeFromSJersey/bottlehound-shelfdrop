@@ -94,7 +94,19 @@ export const api = {
     const fd = new FormData();
     fd.append('photo', file);
     const res = await fetch(`${API}/extract`, { method: 'POST', body: fd });
-    return json<{ data: ExtractedBottle; source: string }>(res);
+    const data = (await res.json()) as {
+      data?: ExtractedBottle;
+      source?: string;
+      error?: string;
+      code?: string;
+    };
+    if (!res.ok) {
+      throw new Error(data.error ?? res.statusText);
+    }
+    if (!data.data) {
+      throw new Error(data.error ?? 'Could not read photo');
+    }
+    return { data: data.data, source: data.source ?? 'unknown' };
   },
 
   webhookTest: async (storeId: string) =>

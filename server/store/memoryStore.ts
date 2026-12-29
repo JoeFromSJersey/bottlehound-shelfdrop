@@ -5,7 +5,6 @@ import type { Drop, DropStatus, Store, WebhookDelivery } from '../types.js';
 import {
   createDemoDrops,
   createDemoStore,
-  DEMO_OWNER_ID,
   DEMO_SLUG,
   DEMO_STORE_ID,
 } from '../lib/demoSeed.js';
@@ -21,17 +20,10 @@ function resolveDataDir(): string {
 const DATA_DIR = resolveDataDir();
 const DATA_FILE = path.join(DATA_DIR, 'shelfdrop-store.json');
 
-interface SessionUser {
-  id: string;
-  email: string;
-}
-
 interface Persisted {
   stores: Store[];
   drops: Drop[];
   webhookDeliveries: WebhookDelivery[];
-  users: Record<string, { id: string; email: string; password: string }>;
-  sessions: Record<string, string>;
 }
 
 function empty(): Persisted {
@@ -40,14 +32,6 @@ function empty(): Persisted {
     stores: [demoStore],
     drops: createDemoDrops(demoStore.id),
     webhookDeliveries: [],
-    users: {
-      [DEMO_OWNER_ID]: {
-        id: DEMO_OWNER_ID,
-        email: 'demo@pinebarrensspirits.local',
-        password: 'demo-not-for-production',
-      },
-    },
-    sessions: {},
   };
 }
 
@@ -180,44 +164,6 @@ export const memoryStore = {
     return memoryStore.updateDrop(id, { status });
   },
 
-  signUp(email: string, password: string): { user: SessionUser } | { error: string } {
-    const exists = Object.values(state.users).some(
-      (u) => u.email.toLowerCase() === email.toLowerCase(),
-    );
-    if (exists) return { error: 'An account with this email already exists.' };
-    const id = uuid();
-    state.users[id] = { id, email, password };
-    touch();
-    return { user: { id, email } };
-  },
-
-  signIn(email: string, password: string): { token: string; user: SessionUser } | { error: string } {
-    const user = Object.values(state.users).find(
-      (u) => u.email.toLowerCase() === email.toLowerCase(),
-    );
-    if (!user || user.password !== password) {
-      return { error: 'Invalid email or password.' };
-    }
-    const token = uuid();
-    state.sessions[token] = user.id;
-    touch();
-    return { user: { id: user.id, email: user.email }, token };
-  },
-
-  sessionUser(token: string | undefined): SessionUser | null {
-    if (!token) return null;
-    const userId = state.sessions[token];
-    if (!userId) return null;
-    const u = state.users[userId];
-    if (!u) return null;
-    return { id: u.id, email: u.email };
-  },
-
-  signOut(token: string): void {
-    delete state.sessions[token];
-    touch();
-  },
-
   addWebhookDelivery(entry: Omit<WebhookDelivery, 'id' | 'createdAt'>): WebhookDelivery {
     const row: WebhookDelivery = {
       ...entry,
@@ -232,12 +178,5 @@ export const memoryStore = {
 
   listWebhookDeliveries(storeId: string): WebhookDelivery[] {
     return state.webhookDeliveries.filter((d) => d.storeId === storeId).slice(0, 20);
-  },
-
-  /** Demo owner may manage demo store in local mode for judges */
-  canManageStore(userId: string | null, store: Store): boolean {
-    if (store.isDemo) return true;
-    if (!userId) return false;
-    return store.ownerId === userId;
   },
 };
