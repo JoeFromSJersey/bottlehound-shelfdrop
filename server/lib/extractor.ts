@@ -168,6 +168,12 @@ export async function extractBottleFromImage(
     }
     const parsed = parseJsonFromModelText(text);
     if (parsed?.bottleName) {
+      if (
+        isDeployedRuntime() &&
+        (parsed.priceCents == null || parsed.priceCents <= 0)
+      ) {
+        return { noBottle: true, source: 'bedrock' };
+      }
       return { data: parsed, source: 'bedrock' };
     }
     if (isDeployedRuntime()) {
