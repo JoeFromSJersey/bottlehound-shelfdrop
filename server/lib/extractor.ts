@@ -104,11 +104,29 @@ function imageFormat(mimeType: string): 'jpeg' | 'png' | 'webp' {
   return 'jpeg';
 }
 
+const REAL_BRAND_MARKERS = [
+  'jack daniel',
+  'jim beam',
+  "maker's mark",
+  'makers mark',
+  'crown royal',
+  'buffalo trace',
+  'johnnie walker',
+  'jameson',
+  'fireball',
+];
+
+function likelyTrademarkHallucination(bottle: ExtractedBottle): boolean {
+  const hay = `${bottle.bottleName} ${bottle.distillery}`.toLowerCase();
+  return REAL_BRAND_MARKERS.some((m) => hay.includes(m));
+}
+
 const EXTRACT_PROMPT = `You read in-store whiskey/spirits shelf tag photos.
 If the image shows a whiskey or spirits bottle label or shelf tag, return ONLY valid JSON with keys:
 bottleName, distillery, style, proof (numeric strength only, no the word PROOF), ageStatement, priceCents (integer USD cents when a price is visible, otherwise null).
 Never invent or guess priceCents. If price is not visible, set priceCents to null.
-If there is no whiskey/spirits bottle or shelf tag (logos, people, scenery, unrelated products), return ONLY: {"noBottle":true}
+If there is no whiskey/spirits bottle or shelf tag (app logos, mascots, people, scenery, unrelated products), return ONLY: {"noBottle":true}
+Do not use famous commercial brand names unless they are clearly printed on the label in the photo.
 No markdown or extra text.`;
 
 export async function extractBottleFromImage(
@@ -134,7 +152,7 @@ export async function extractBottleFromImage(
   const region = resolveBedrockRegion();
   const modelId = process.env.BEDROCK_MODEL_ID!;
 
-  try {
+  const runVision = async (): Promise<string> => {
     const client = new BedrockRuntimeClient({
       region,
       credentials: fromNodeProviderChain(),
@@ -153,10 +171,14 @@ export async function extractBottleFromImage(
             ],
           },
         ],
-        inferenceConfig: { maxTokens: 512, temperature: 0.1 },
+        inferenceConfig: { maxTokens: 512, temperature: 0 },
       }),
     );
-    const text = res.output?.message?.content?.find((c) => 'text' in c)?.text ?? '';
+    return res.output?.message?.content?.find((c) => 'text' in c)?.text ?? '';
+  };
+
+  try {
+    let text = await runVision();
     const match = text.match(/\{[\s\S]*\}/);
     if (match) {
       try {
@@ -168,9 +190,17 @@ export async function extractBottleFromImage(
         /* continue */
       }
     }
-    const parsed = parseJsonFromModelText(text);
+    let parsed = parseJsonFromModelText(text);
+    if (!parsed?.bottleName && isDeployedRuntime()) {
+      text = await runVision();
+      parsed = parseJsonFromModelText(text);
+    }
     if (parsed?.bottleName) {
       const data = normalizeExtracted(parsed);
+      if (isDeployedRuntime() && likelyTrademarkHallucination(data)) {
+        console.error('[extract] Rejected likely trademark hallucination:', data.bottleName);
+        return { noBottle: true, source: 'bedrock' };
+      }
       return { data, source: 'bedrock' };
     }
     if (isDeployedRuntime()) {
