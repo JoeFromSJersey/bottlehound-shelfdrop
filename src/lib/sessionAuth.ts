@@ -1,4 +1,5 @@
 import { getBackendClient } from './backendClient';
+import { readAmplifySessionHeader } from './amplifySessionHeader';
 
 export type SessionUser = { id: string; email: string };
 
@@ -37,10 +38,14 @@ export async function currentUser(): Promise<SessionUser | null> {
 }
 
 export async function authHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {};
+  const sessionHdr = readAmplifySessionHeader();
+  if (sessionHdr) headers['X-AmplifyGen3-Session'] = sessionHdr;
+
   const backend = await getBackendClient();
-  if (!backend) return {};
+  if (!backend) return headers;
   const { data } = await backend.auth.getSession();
   const token = data.session?.access_token;
-  if (!token) return {};
-  return { authorization: `Bearer ${token}` };
+  if (token) headers.authorization = `Bearer ${token}`;
+  return headers;
 }
