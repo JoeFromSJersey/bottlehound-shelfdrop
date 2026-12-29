@@ -73,4 +73,33 @@ describe('counter poster QR', () => {
     const decoded = jsQR(imageData.data, POSTER_WIDTH, POSTER_HEIGHT);
     expect(decoded?.data).toBe(url);
   });
+
+  it('decodes shelf URL for short, default, and long store names', async () => {
+    const names = [
+      'Oak & Still',
+      'Pine Barrens Spirits Co.',
+      'Pine Barrens Spirits & Stillhouse Cooperative No. 7',
+    ];
+    const url = 'https://shelfdrop.bottlehoundapp.com/s/pine-barrens-spirits';
+  const bear = await loadImage('public/brand/bottlehound-bear-96.png');
+    for (const name of names) {
+      const canvas = createCanvas(POSTER_WIDTH, POSTER_HEIGHT);
+      const ctx = canvas.getContext('2d');
+      const qr = createCanvas(400, 400);
+      await QRCode.toCanvas(qr as unknown as HTMLCanvasElement, url, {
+        width: 400,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+      });
+      await paintCounterPoster(
+        ctx as unknown as CanvasRenderingContext2D,
+        { ...store, name },
+        url,
+        qr as unknown as HTMLCanvasElement,
+        bear as unknown as CanvasImageSource,
+      );
+      const imageData = ctx.getImageData(0, 0, POSTER_WIDTH, POSTER_HEIGHT);
+      expect(jsQR(imageData.data, POSTER_WIDTH, POSTER_HEIGHT)?.data).toBe(url);
+    }
+  });
 });

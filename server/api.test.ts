@@ -12,6 +12,14 @@ describe('public API', () => {
     expect(res.body.ok).toBe(true);
   });
 
+  it('GET /api/stores/:slug hides webhook secrets from public JSON', async () => {
+    const res = await request(app).get(`/api/stores/${DEMO_SLUG}`);
+    expect(res.status).toBe(200);
+    expect(res.body.store.webhookSecret).toBeUndefined();
+    expect(res.body.store.webhookUrl).toBeUndefined();
+    expect(res.body.store.ownerId).toBeUndefined();
+  });
+
   it('GET /api/stores/:slug/drops.json matches feed contract', async () => {
     const res = await request(app).get(`/api/stores/${DEMO_SLUG}/drops.json`);
     expect(res.status).toBe(200);

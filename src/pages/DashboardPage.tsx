@@ -4,6 +4,7 @@ import { PriceField } from '../components/PriceField';
 import { SnapToDrop } from '../components/SnapToDrop';
 import { StatusBadge } from '../components/StatusBadge';
 import { api } from '../lib/api';
+import * as sessionAuth from '../lib/sessionAuth';
 import { formatPrice, shelfUrl } from '../lib/format';
 import type { Drop, DropStatus, Store } from '../types';
 
@@ -63,12 +64,12 @@ export function DashboardPage() {
     e.preventDefault();
     try {
       if (mode === 'signup') {
-        await api.signUp(email, password);
+        await sessionAuth.signUp(email, password);
         setMessage('Account created. Sign in below.');
         setMode('signin');
         return;
       }
-      const { user: u } = await api.signIn(email, password);
+      const u = await sessionAuth.signIn(email, password);
       setUser(u);
       setMessage(null);
     } catch (err) {
@@ -155,7 +156,8 @@ export function DashboardPage() {
           {message && <p style={{ color: '#f0ad4e' }}>{message}</p>}
         </form>
         <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '1rem' }}>
-          Local dev uses in-memory auth. Production uses Amplify Auth via the same UI hooks.
+          Accounts use Amplify Auth (email and password). Sessions are stored by the Amplify backend and survive
+          redeploys. If your project requires email verification, check the inbox before signing in.
         </p>
       </div>
     );
@@ -171,7 +173,7 @@ export function DashboardPage() {
         <button
           type="button"
           className="btn btn-ghost"
-          onClick={() => void api.signOut().then(() => setUser(null))}
+          onClick={() => void sessionAuth.signOut().then(() => setUser(null))}
         >
           Sign out
         </button>

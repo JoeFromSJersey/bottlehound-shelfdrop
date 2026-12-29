@@ -57,18 +57,30 @@ export function CostPage() {
       </section>
 
       <section className="card" style={{ marginTop: '1rem' }}>
-        <h2>Amplify Postgres (managed database)</h2>
+        <h2>Amplify Postgres + Auth (managed backend)</h2>
         <p style={{ color: 'var(--text-muted)' }}>
-          ShelfDrop stores, drops, and webhook delivery logs live in Amplify Gen 3 Postgres (not ephemeral{' '}
-          <code>/tmp</code> files). This preview runs at <strong>1 Max Backend Capacity Unit</strong>. AWS Amplify
-          application hosting includes a monthly free tier; database capacity beyond that tier is billed per capacity unit.
-          Check the current rate on the{' '}
+          ShelfDrop stores, drops, and owner accounts live in the Amplify Gen 3 backend (Postgres, Data API, and Auth). This
+          app is on the <strong>Basic ($0/mo) plan</strong> with <strong>maxBackendCapacityUnits: 1</strong> on preview and
+          production. Published rates (US): <strong>$0.10 per BCU-hour</strong> overage and <strong>$0.125 per GB-month</strong>{' '}
+          database storage overage (
           <a href="https://aws.amazon.com/amplify/pricing/" rel="noreferrer">
-            Amplify pricing page
-          </a>{' '}
-          under backend/database capacity for your region. At hackathon and early indie traffic (a few thousand shelf
-          views and dozens of writes per day), expect roughly <strong>$1 to $5 per month</strong> all-in for the database
-          line item, not zero once the app stays warm 24/7.
+            Amplify pricing
+          </a>
+          ,{' '}
+          <a href="https://docs.aws.amazon.com/amplify/latest/userguide/pricing.html" rel="noreferrer">
+            spend limits
+          </a>
+          ). While a backend is awake the minimum is <strong>0.5 BCU</strong>; after 5 minutes idle it sleeps at{' '}
+          <strong>0 BCU</strong> (storage still accrues).
+        </p>
+        <p style={{ color: 'var(--text-muted)' }}>
+          <strong>January 2026 estimate (preview + production branches, one backend):</strong> Basic includes{' '}
+          <strong>100 BCU-hours per backend</strong> per month across its branches. If each branch stays awake about 2 hours
+          per day at the 0.5 BCU floor, usage is about 2 × 0.5 × 2 h × 31 days ≈ <strong>62 BCU-hours</strong>, which stays
+          inside the included 100 and costs <strong>$0 backend compute overage</strong>. Storage is well under the 1 GB-month
+          per backend allowance, so storage overage is also <strong>$0</strong>. Continuous warm traffic (never sleeping) at
+          0.5 BCU for 31 days on two branches would be about 744 BCU-hours before allowance and could reach roughly{' '}
+          <strong>$64/mo</strong> in BCU overage; that is not expected at contest traffic.
         </p>
       </section>
 

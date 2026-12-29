@@ -28,8 +28,8 @@ export function LandingPage() {
         <article className="card">
           <h3>Snap-to-Drop</h3>
           <p style={{ color: 'var(--text-muted)' }}>
-            Upload a bottle or shelf-tag photo. Amazon Bedrock vision (with a local demo fallback) drafts bottle
-            details you can edit and publish in seconds.
+            Upload a bottle or shelf-tag photo. Amazon Bedrock vision on the server drafts bottle details you can
+            edit and publish in seconds.
           </p>
         </article>
         <article className="card">

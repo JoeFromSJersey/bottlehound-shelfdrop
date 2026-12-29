@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { canManageStore } from './ownership.js';
+import {
+  canChangeDropStatus,
+  canCreateDrop,
+  canDemoPublishDrop,
+  canEditStoreSettings,
+  isStoreOwner,
+} from './ownership.js';
 import type { Store } from '../types.js';
 
 const ownerStore: Store = {
@@ -20,18 +26,18 @@ const ownerStore: Store = {
 
 const demoStore: Store = { ...ownerStore, isDemo: true, slug: 'pine-barrens-spirits' };
 
-describe('canManageStore', () => {
-  it('allows the owner on private stores', () => {
-    expect(canManageStore('user-a', ownerStore)).toBe(true);
+describe('ownership', () => {
+  it('allows only the owner on private stores', () => {
+    expect(isStoreOwner('user-a', ownerStore)).toBe(true);
+    expect(isStoreOwner('user-b', ownerStore)).toBe(false);
+    expect(isStoreOwner(null, ownerStore)).toBe(false);
   });
 
-  it('denies other users and anonymous on private stores', () => {
-    expect(canManageStore('user-b', ownerStore)).toBe(false);
-    expect(canManageStore(null, ownerStore)).toBe(false);
-  });
-
-  it('allows anyone on the demo store for judge flows', () => {
-    expect(canManageStore(null, demoStore)).toBe(true);
-    expect(canManageStore('stranger', demoStore)).toBe(true);
+  it('blocks demo settings and webhooks for anonymous users', () => {
+    expect(canEditStoreSettings(null, demoStore)).toBe(false);
+    expect(canEditStoreSettings('stranger', demoStore)).toBe(false);
+    expect(canDemoPublishDrop(demoStore)).toBe(true);
+    expect(canCreateDrop(null, demoStore)).toBe(true);
+    expect(canChangeDropStatus(null, demoStore)).toBe(true);
   });
 });

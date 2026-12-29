@@ -11,7 +11,7 @@ AI-powered **live shelf pages**, instant **social drop cards**, and **counter QR
 | Area | What you get |
 |------|----------------|
 | **Demo store** | One-click [**Explore Demo Store**](https://shelfdrop.bottlehoundapp.com/s/pine-barrens-spirits) — no login (`/s/pine-barrens-spirits`) |
-| **Snap-to-Drop** | Photo → editable bottle card via **Amazon Bedrock** (server-side) with deterministic **mock fallback** |
+| **Snap-to-Drop** | Photo → editable bottle card via **Amazon Bedrock** vision (server-side; local mock only with explicit dev flag) |
 | **Stock toggles** | `In Stock` / `Low Stock` / `Sold Out` on public shelf + last updated |
 | **Marketing kit** | Client-side Canvas: **1080×1920** story + **1080×1080** feed PNGs |
 | **QR poster** | Printable counter poster + PNG/SVG download |
@@ -30,8 +30,8 @@ Fictional craft spirits only in seed data (no third-party whiskey trademarks).
                                                │
                     ┌──────────────────────────┼──────────────────────────┐
                     ▼                          ▼                          ▼
-            Amazon Bedrock              In-memory / file            Amplify Postgres
-            (optional vision)           (local + demo alpha)        + Auth + Data API
+            Amazon Bedrock              Amplify Auth sessions       Amplify Postgres
+            (vision on deploy)          + Bearer to /api            + shelf data
 ```
 
 - **`amplify.jsonc`** — deploy, `spa_fallback`, `backend`, `servers.api` (static `dist` + `/api` routes)
@@ -61,7 +61,7 @@ npm run dev
 - QR poster → `/s/pine-barrens-spirits/poster`
 - Costs → `/cost`
 
-Local auth uses an in-memory store (no AWS credentials). Production uses **Amplify Auth** with the same API shape.
+Owner sign-in uses **Amplify Auth** (email and password). The dashboard talks to the Amplify auth API; shelf APIs accept the session Bearer token. For full auth locally, run an Amplify Gen 3 local backend or use the deployed preview URL.
 
 ### Quality checks
 

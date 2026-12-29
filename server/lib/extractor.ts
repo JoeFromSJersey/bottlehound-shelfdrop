@@ -5,6 +5,7 @@ import {
 } from '@aws-sdk/client-bedrock-runtime';
 import { fromNodeProviderChain } from '@aws-sdk/credential-providers';
 import type { ExtractedBottle } from '../types.js';
+import { normalizeExtracted } from './extractNormalize.js';
 import { allowMockExtractor, isDeployedRuntime } from './runtime.js';
 
 export class ExtractError extends Error {
@@ -104,9 +105,10 @@ function imageFormat(mimeType: string): 'jpeg' | 'png' | 'webp' {
 }
 
 const EXTRACT_PROMPT = `You read in-store whiskey/spirits shelf tag photos.
-If the image shows a bottle or shelf tag with product details, return ONLY valid JSON with keys:
-bottleName, distillery, style, proof, ageStatement, priceCents (integer USD cents, or null).
-If there is no whiskey/spirits bottle or shelf tag, return ONLY: {"noBottle":true}
+If the image shows a whiskey or spirits bottle label or shelf tag, return ONLY valid JSON with keys:
+bottleName, distillery, style, proof (numeric strength only, no the word PROOF), ageStatement, priceCents (integer USD cents when a price is visible, otherwise null).
+Never invent or guess priceCents. If price is not visible, set priceCents to null.
+If there is no whiskey/spirits bottle or shelf tag (logos, people, scenery, unrelated products), return ONLY: {"noBottle":true}
 No markdown or extra text.`;
 
 export async function extractBottleFromImage(
@@ -168,13 +170,8 @@ export async function extractBottleFromImage(
     }
     const parsed = parseJsonFromModelText(text);
     if (parsed?.bottleName) {
-      if (
-        isDeployedRuntime() &&
-        (parsed.priceCents == null || parsed.priceCents <= 0)
-      ) {
-        return { noBottle: true, source: 'bedrock' };
-      }
-      return { data: parsed, source: 'bedrock' };
+      const data = normalizeExtracted(parsed);
+      return { data, source: 'bedrock' };
     }
     if (isDeployedRuntime()) {
       console.error('[extract] Bedrock returned unusable JSON:', text.slice(0, 500));

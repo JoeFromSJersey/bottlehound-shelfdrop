@@ -4,13 +4,20 @@ import cookieParser from 'cookie-parser';
 import multer from 'multer';
 import { extractBottleFromImage, ExtractError } from './lib/extractor.js';
 import { assertExtractUpload, checkExtractRateLimit } from './lib/extractGuard.js';
+import { assertDemoPublishFields, checkDemoPublishRate } from './lib/demoGuard.js';
 import { toPublicFeed } from './lib/feed.js';
 import { generateWebhookSecret } from './lib/webhook.js';
 import { dispatchWebhook } from './lib/webhookDelivery.js';
-import { canManageStore } from './lib/ownership.js';
+import {
+  canChangeDropStatus,
+  canCreateDrop,
+  canEditStoreSettings,
+} from './lib/ownership.js';
+import { resolveAuthUser } from './lib/authSession.js';
+import { toOwnerStore, toPublicDrop, toPublicStore } from './lib/publicFields.js';
+import { assertSafeWebhookUrl } from './lib/webhookUrl.js';
 import type { DropStatus } from './types.js';
 import { DEMO_SLUG } from './lib/demoSeed.js';
-import { authStore } from './store/authStore.js';
 import { getShelfStore, initShelfStore } from './store/shelfStore.js';
 import type { ShelfStore } from './store/shelfStore.js';
 
@@ -18,14 +25,6 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
 });
-
-const SESSION_COOKIE = 'shelfdrop_session';
-
-function getToken(req: express.Request): string | undefined {
-  const auth = req.headers.authorization;
-  if (auth?.startsWith('Bearer ')) return auth.slice(7);
-  return req.cookies?.[SESSION_COOKIE];
-}
 
 async function shelf(): Promise<ShelfStore> {
   return getShelfStore();
@@ -50,49 +49,18 @@ export function createApp() {
     res.json({ ok: true, service: 'shelfdrop', version: '0.1.0-alpha' });
   });
 
-  app.post('/api/auth/sign-up', (req, res) => {
-    const { email, password } = req.body as { email?: string; password?: string };
-    if (!email?.includes('@') || !password || password.length < 6) {
-      res.status(400).json({ error: 'Valid email and password (6+ chars) required.' });
+  app.get('/api/public-config', (_req, res) => {
+    const backendUrl = process.env.AMPLIFY_BACKEND_URL;
+    const publishableKey = process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY;
+    if (!backendUrl || !publishableKey) {
+      res.status(503).json({ error: 'Backend auth is not configured on this host.' });
       return;
     }
-    const result = authStore.signUp(email, password);
-    if ('error' in result) {
-      res.status(409).json({ error: result.error });
-      return;
-    }
-    res.status(201).json({ user: result.user });
+    res.json({ backendUrl, publishableKey });
   });
 
-  app.post('/api/auth/sign-in', (req, res) => {
-    const { email, password } = req.body as { email?: string; password?: string };
-    if (!email || !password) {
-      res.status(400).json({ error: 'Email and password required.' });
-      return;
-    }
-    const result = authStore.signIn(email, password);
-    if ('error' in result) {
-      res.status(401).json({ error: result.error });
-      return;
-    }
-    res.cookie(SESSION_COOKIE, result.token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
-    res.json({ user: result.user, token: result.token });
-  });
-
-  app.post('/api/auth/sign-out', (req, res) => {
-    const token = getToken(req);
-    if (token) authStore.signOut(token);
-    res.clearCookie(SESSION_COOKIE);
-    res.json({ ok: true });
-  });
-
-  app.get('/api/auth/me', (req, res) => {
-    const user = authStore.sessionUser(getToken(req));
+  app.get('/api/auth/me', async (req, res) => {
+    const user = await resolveAuthUser(req);
     if (!user) {
       res.status(401).json({ error: 'Not signed in' });
       return;
@@ -108,7 +76,7 @@ export function createApp() {
         return;
       }
       const drops = await (await shelf()).listDropsForStore(store.id);
-      res.json({ store, drops });
+      res.json({ store: toPublicStore(store), drops: drops.map(toPublicDrop) });
     } catch (e) {
       next(e);
     }
@@ -131,13 +99,13 @@ export function createApp() {
 
   app.get('/api/me/stores', async (req, res, next) => {
     try {
-      const user = authStore.sessionUser(getToken(req));
+      const user = await resolveAuthUser(req);
       if (!user) {
         res.status(401).json({ error: 'Sign in required' });
         return;
       }
       const stores = await (await shelf()).listStoresForOwner(user.id);
-      res.json({ stores });
+      res.json({ stores: stores.map(toOwnerStore) });
     } catch (e) {
       next(e);
     }
@@ -145,7 +113,7 @@ export function createApp() {
 
   app.post('/api/me/stores', async (req, res, next) => {
     try {
-      const user = authStore.sessionUser(getToken(req));
+      const user = await resolveAuthUser(req);
       if (!user) {
         res.status(401).json({ error: 'Sign in required' });
         return;
@@ -184,7 +152,7 @@ export function createApp() {
         webhookUrl: null,
         webhookSecret: null,
       });
-      res.status(201).json({ store });
+      res.status(201).json({ store: toOwnerStore(store) });
     } catch (e) {
       next(e);
     }
@@ -192,13 +160,13 @@ export function createApp() {
 
   app.patch('/api/me/stores/:storeId', async (req, res, next) => {
     try {
-      const user = authStore.sessionUser(getToken(req));
+      const user = await resolveAuthUser(req);
       const store = await (await shelf()).getStoreById(req.params.storeId);
       if (!store) {
         res.status(404).json({ error: 'Store not found' });
         return;
       }
-      if (!canManageStore(user?.id ?? null, store)) {
+      if (!canEditStoreSettings(user?.id ?? null, store)) {
         res.status(403).json({ error: 'Forbidden' });
         return;
       }
@@ -211,16 +179,32 @@ export function createApp() {
         accentColor: string;
         webhookUrl: string | null;
       }>;
+      let webhookUrl = store.webhookUrl;
+      if (patch.webhookUrl !== undefined) {
+        if (patch.webhookUrl === '' || patch.webhookUrl === null) {
+          webhookUrl = null;
+        } else {
+          webhookUrl = await assertSafeWebhookUrl(patch.webhookUrl);
+        }
+      }
       let webhookSecret = store.webhookSecret;
-      if (patch.webhookUrl !== undefined && patch.webhookUrl && !store.webhookSecret) {
+      if (webhookUrl && !webhookSecret) {
         webhookSecret = generateWebhookSecret();
       }
+      if (!webhookUrl) {
+        webhookSecret = null;
+      }
       const updated = await (await shelf()).updateStore(store.id, {
-        ...patch,
-        webhookSecret: patch.webhookUrl === '' ? null : webhookSecret,
-        webhookUrl: patch.webhookUrl === '' ? null : patch.webhookUrl ?? store.webhookUrl,
+        name: patch.name,
+        city: patch.city,
+        state: patch.state,
+        address: patch.address,
+        hours: patch.hours,
+        accentColor: patch.accentColor,
+        webhookUrl,
+        webhookSecret,
       });
-      res.json({ store: updated });
+      res.json({ store: toOwnerStore(updated!) });
     } catch (e) {
       next(e);
     }
@@ -228,15 +212,15 @@ export function createApp() {
 
   app.post('/api/me/stores/:storeId/rotate-webhook-secret', async (req, res, next) => {
     try {
-      const user = authStore.sessionUser(getToken(req));
+      const user = await resolveAuthUser(req);
       const store = await (await shelf()).getStoreById(req.params.storeId);
-      if (!store || !canManageStore(user?.id ?? null, store)) {
+      if (!store || !canEditStoreSettings(user?.id ?? null, store)) {
         res.status(403).json({ error: 'Forbidden' });
         return;
       }
       const secret = generateWebhookSecret();
       const updated = await (await shelf()).updateStore(store.id, { webhookSecret: secret });
-      res.json({ webhookSecret: secret, store: updated });
+      res.json({ webhookSecret: secret, store: toOwnerStore(updated!) });
     } catch (e) {
       next(e);
     }
@@ -244,9 +228,9 @@ export function createApp() {
 
   app.get('/api/me/stores/:storeId/webhook-deliveries', async (req, res, next) => {
     try {
-      const user = authStore.sessionUser(getToken(req));
+      const user = await resolveAuthUser(req);
       const store = await (await shelf()).getStoreById(req.params.storeId);
-      if (!store || !canManageStore(user?.id ?? null, store)) {
+      if (!store || !canEditStoreSettings(user?.id ?? null, store)) {
         res.status(403).json({ error: 'Forbidden' });
         return;
       }
@@ -259,9 +243,9 @@ export function createApp() {
 
   app.post('/api/me/stores/:storeId/webhook-test', async (req, res, next) => {
     try {
-      const user = authStore.sessionUser(getToken(req));
+      const user = await resolveAuthUser(req);
       const store = await (await shelf()).getStoreById(req.params.storeId);
-      if (!store || !canManageStore(user?.id ?? null, store)) {
+      if (!store || !canEditStoreSettings(user?.id ?? null, store)) {
         res.status(403).json({ error: 'Forbidden' });
         return;
       }
@@ -269,6 +253,7 @@ export function createApp() {
         res.status(400).json({ error: 'Configure a webhook URL first' });
         return;
       }
+      await assertSafeWebhookUrl(store.webhookUrl);
       const drops = await (await shelf()).listDropsForStore(store.id);
       const drop = drops[0];
       if (!drop) {
@@ -285,13 +270,13 @@ export function createApp() {
 
   app.post('/api/me/stores/:storeId/drops', async (req, res, next) => {
     try {
-      const user = authStore.sessionUser(getToken(req));
+      const user = await resolveAuthUser(req);
       const store = await (await shelf()).getStoreById(req.params.storeId);
       if (!store) {
         res.status(404).json({ error: 'Store not found' });
         return;
       }
-      if (!canManageStore(user?.id ?? null, store)) {
+      if (!canCreateDrop(user?.id ?? null, store)) {
         res.status(403).json({ error: 'Forbidden' });
         return;
       }
@@ -304,14 +289,17 @@ export function createApp() {
         priceCents?: number;
         status?: DropStatus;
       };
-      if (!body.bottleName) {
+      if (store.isDemo) {
+        checkDemoPublishRate(req.ip ?? 'unknown');
+        assertDemoPublishFields(body);
+      } else if (!body.bottleName) {
         res.status(400).json({ error: 'bottleName required' });
         return;
       }
       const drop = await (await shelf()).createDrop(
         store.id,
         {
-          bottleName: body.bottleName,
+          bottleName: body.bottleName!,
           distillery: body.distillery ?? '',
           style: body.style ?? 'Spirits',
           proof: body.proof ?? '',
@@ -320,7 +308,7 @@ export function createApp() {
         },
         body.status ?? 'in_stock',
       );
-      void dispatchWebhook(store, 'drop.published', drop);
+      if (!store.isDemo) void dispatchWebhook(store, 'drop.published', drop);
       res.status(201).json({ drop });
     } catch (e) {
       next(e);
@@ -329,14 +317,14 @@ export function createApp() {
 
   app.patch('/api/me/drops/:dropId/status', async (req, res, next) => {
     try {
-      const user = authStore.sessionUser(getToken(req));
+      const user = await resolveAuthUser(req);
       const drop = await (await shelf()).getDrop(req.params.dropId);
       if (!drop) {
         res.status(404).json({ error: 'Drop not found' });
         return;
       }
       const store = await (await shelf()).getStoreById(drop.storeId);
-      if (!store || !canManageStore(user?.id ?? null, store)) {
+      if (!store || !canChangeDropStatus(user?.id ?? null, store)) {
         res.status(403).json({ error: 'Forbidden' });
         return;
       }
@@ -346,7 +334,7 @@ export function createApp() {
         return;
       }
       const updated = await (await shelf()).setDropStatus(drop.id, status);
-      if (updated) void dispatchWebhook(store, 'drop.status_changed', updated);
+      if (updated && !store.isDemo) void dispatchWebhook(store, 'drop.status_changed', updated);
       res.json({ drop: updated });
     } catch (e) {
       next(e);
