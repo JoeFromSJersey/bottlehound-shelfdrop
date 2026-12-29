@@ -152,7 +152,7 @@ export async function extractBottleFromImage(
   const region = resolveBedrockRegion();
   const modelId = process.env.BEDROCK_MODEL_ID!;
 
-  const runVision = async (): Promise<string> => {
+  const runVision = async (prompt = EXTRACT_PROMPT): Promise<string> => {
     const client = new BedrockRuntimeClient({
       region,
       credentials: fromNodeProviderChain(),
@@ -167,7 +167,7 @@ export async function extractBottleFromImage(
               {
                 image: { format: imageFormat(mimeType), source: { bytes: buffer } },
               },
-              { text: EXTRACT_PROMPT },
+              { text: prompt },
             ],
           },
         ],
@@ -192,7 +192,9 @@ export async function extractBottleFromImage(
     }
     let parsed = parseJsonFromModelText(text);
     if (!parsed?.bottleName && isDeployedRuntime()) {
-      text = await runVision();
+      text = await runVision(
+        `${EXTRACT_PROMPT}\nThe photo may be cropped. Read any visible bottle or label text even when the price tag is out of frame; set priceCents to null if no price is visible.`,
+      );
       parsed = parseJsonFromModelText(text);
     }
     if (parsed?.bottleName) {
