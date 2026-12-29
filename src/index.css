@@ -169,8 +169,11 @@ h3 {
     margin-left: auto;
   }
 
-  .btn-nav-cta-home {
-    display: none;
+}
+
+@media (max-width: 879px) {
+  .site-nav a.btn-nav-cta-home {
+    display: none !important;
   }
 }
 
