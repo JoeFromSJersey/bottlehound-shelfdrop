@@ -45,11 +45,19 @@ export function normalizeProof(raw: string | number | undefined | null): string 
   return match ? match[1] : text.trim();
 }
 
+function titleCaseWords(text: string): string {
+  return text
+    .trim()
+    .split(/\s+/)
+    .map((w) => titleCaseWord(w))
+    .join(' ');
+}
+
 export function normalizeExtracted(bottle: ExtractedBottle): ExtractedBottle {
   return {
     bottleName: titleCaseLabel(bottle.bottleName),
     distillery: titleCaseLabel(bottle.distillery),
-    style: titleCaseLabel(bottle.style),
+    style: titleCaseWords(bottle.style),
     proof: normalizeProof(bottle.proof),
     ageStatement: bottle.ageStatement?.trim() ? bottle.ageStatement.trim() : 'NAS',
     priceCents:
