@@ -6,7 +6,6 @@ const ABBREVIATIONS = new Set([
   'bp',
   'bib',
   'cask',
-  'rye',
   'abv',
   'usa',
   'nj',
@@ -57,7 +56,7 @@ export function normalizeExtracted(bottle: ExtractedBottle): ExtractedBottle {
   return {
     bottleName: titleCaseLabel(bottle.bottleName),
     distillery: titleCaseLabel(bottle.distillery),
-    style: titleCaseWords(bottle.style),
+    style: titleCaseLabel(bottle.style) || titleCaseWords(bottle.style),
     proof: normalizeProof(bottle.proof),
     ageStatement: bottle.ageStatement?.trim() ? bottle.ageStatement.trim() : 'NAS',
     priceCents:
