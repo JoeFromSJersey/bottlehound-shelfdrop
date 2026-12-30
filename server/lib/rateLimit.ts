@@ -21,12 +21,21 @@ export const RATE_CONFIG = {
   demoResetPerHour: () => envInt('SHELFDROP_DEMO_RESET_PER_HOUR', 10),
 };
 
-function hashIp(ip: string): string {
-  const secret =
+function rateLimitSecret(): string {
+  return (
     process.env.SHELFDROP_RATE_LIMIT_SECRET ||
     process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY ||
-    'shelfdrop-local-rate-limit';
-  return createHmac('sha256', secret).update(ip).digest('hex').slice(0, 32);
+    'shelfdrop-local-rate-limit'
+  );
+}
+
+function hashIp(ip: string): string {
+  return createHmac('sha256', rateLimitSecret()).update(ip).digest('hex').slice(0, 32);
+}
+
+/** Hashed bucket id used for Postgres rate counters (diag only; not reversible). */
+export function hashClientIdentity(ip: string): string {
+  return hashIp(ip);
 }
 
 function windowKey(windowMs: number, now = Date.now()): string {
@@ -55,6 +64,7 @@ async function postgresBump(
   message: string,
   code: string,
   failClosed: boolean,
+  unavailableMessage: string,
 ): Promise<void> {
   const now = Date.now();
   const wKey = windowKey(windowMs, now);
@@ -75,10 +85,10 @@ async function postgresBump(
   } catch (err) {
     if (isHttpish(err, 429)) throw err;
     if (failClosed || isDeployedRuntime()) {
-      throw Object.assign(
-        new Error('Rate limiting is temporarily unavailable. Photo reads are paused.'),
-        { status: 503, code: 'rate_limit_unavailable' },
-      );
+      throw Object.assign(new Error(unavailableMessage), {
+        status: 503,
+        code: 'rate_limit_unavailable',
+      });
     }
     memoryBump(`${scope}:${bucketId}:${wKey}`, windowMs, max, message, code);
   }
@@ -98,10 +108,19 @@ async function bump(
   max: number,
   message: string,
   code: string,
-  opts: { failClosed?: boolean; usePostgres: boolean },
+  opts: { failClosed?: boolean; usePostgres: boolean; unavailableMessage: string },
 ): Promise<void> {
   if (opts.usePostgres && process.env.AMPLIFY_BACKEND_URL) {
-    await postgresBump(scope, bucketId, windowMs, max, message, code, Boolean(opts.failClosed));
+    await postgresBump(
+      scope,
+      bucketId,
+      windowMs,
+      max,
+      message,
+      code,
+      Boolean(opts.failClosed),
+      opts.unavailableMessage,
+    );
     return;
   }
   memoryBump(`${scope}:${bucketId}:${windowKey(windowMs)}`, windowMs, max, message, code);
@@ -117,7 +136,11 @@ export async function checkExtractRateLimits(clientIp: string): Promise<void> {
     RATE_CONFIG.extractPerMinute(),
     'Too many photo reads. Wait a minute and try again.',
     'rate_limited',
-    { failClosed: true, usePostgres: usePg },
+    {
+      failClosed: true,
+      usePostgres: usePg,
+      unavailableMessage: 'Rate limiting is temporarily unavailable. Photo reads are paused.',
+    },
   );
   await bump(
     'extract_daily',
@@ -126,7 +149,11 @@ export async function checkExtractRateLimits(clientIp: string): Promise<void> {
     RATE_CONFIG.extractDailyCap(),
     'Daily photo-read limit reached for this app. Try again tomorrow or enter details by hand.',
     'daily_cap',
-    { failClosed: true, usePostgres: usePg },
+    {
+      failClosed: true,
+      usePostgres: usePg,
+      unavailableMessage: 'Daily photo-read cap is temporarily unavailable. Try again later.',
+    },
   );
 }
 
@@ -140,7 +167,10 @@ export async function checkDemoPublishRate(clientIp: string): Promise<void> {
     RATE_CONFIG.demoPublishPerHour(),
     'Demo shelf publish limit reached. Try again later.',
     'demo_rate_limited',
-    { usePostgres: usePg },
+    {
+      usePostgres: usePg,
+      unavailableMessage: 'Demo publish limits are temporarily unavailable. Try again later.',
+    },
   );
 }
 
@@ -154,7 +184,10 @@ export async function checkDemoToggleRate(clientIp: string): Promise<void> {
     RATE_CONFIG.demoTogglePerMinute(),
     'Too many demo stock toggles. Slow down a moment.',
     'demo_rate_limited',
-    { usePostgres: usePg },
+    {
+      usePostgres: usePg,
+      unavailableMessage: 'Demo stock toggle limits are temporarily unavailable. Try again later.',
+    },
   );
 }
 
@@ -168,7 +201,10 @@ export async function checkDemoResetRate(clientIp: string): Promise<void> {
     RATE_CONFIG.demoResetPerHour(),
     'Demo reset limit reached. Try again later.',
     'demo_rate_limited',
-    { usePostgres: usePg },
+    {
+      usePostgres: usePg,
+      unavailableMessage: 'Demo reset limits are temporarily unavailable. Try again later.',
+    },
   );
 }
 

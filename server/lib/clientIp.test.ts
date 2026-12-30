@@ -1,29 +1,71 @@
 import { describe, expect, it } from 'vitest';
 import express from 'express';
 import request from 'supertest';
-import { getClientIp } from './clientIp.js';
+import {
+  clientIpFromXForwardedFor,
+  getClientIp,
+  parseIpToken,
+  trustProxyHops,
+} from './clientIp.js';
+
+describe('parseIpToken', () => {
+  it('strips IPv4 source port from CloudFront-Viewer-Address shape', () => {
+    expect(parseIpToken('203.0.113.50:12345')).toBe('203.0.113.50');
+  });
+});
+
+describe('clientIpFromXForwardedFor (Amplify-shaped chains)', () => {
+  it('uses the fourth entry from the end (viewer), not forged leftmost entries', () => {
+    const viewer = '203.0.113.77';
+    const chain = `9.9.9.9, 8.8.8.8, ${viewer}, 10.11.12.1, 10.11.12.2, 10.11.12.3`;
+    expect(clientIpFromXForwardedFor(chain, 4)).toBe(viewer);
+    expect(clientIpFromXForwardedFor(`1.2.3.4, ${chain}`, 4)).toBe(viewer);
+  });
+
+  it('keeps the same viewer when only forged prefixes change', () => {
+    const suffix = '203.0.113.77, 10.11.12.1, 10.11.12.2, 10.11.12.3';
+    const a = clientIpFromXForwardedFor(`1.1.1.1, ${suffix}`, 4);
+    const b = clientIpFromXForwardedFor(`2.2.2.2, 3.3.3.3, ${suffix}`, 4);
+    expect(a).toBe('203.0.113.77');
+    expect(b).toBe('203.0.113.77');
+  });
+
+  it('uses the last hop when the chain is shorter than four proxies', () => {
+    expect(clientIpFromXForwardedFor('203.0.113.5', 4)).toBe('203.0.113.5');
+    expect(clientIpFromXForwardedFor('203.0.113.5, 10.0.0.1', 4)).toBe('10.0.0.1');
+  });
+});
 
 describe('getClientIp', () => {
   it('prefers CloudFront-Viewer-Address over forged X-Forwarded-For', async () => {
+    process.env.SHELFDROP_TRUST_PROXY_HOPS = '4';
     const app = express();
-    app.set('trust proxy', 1);
+    app.set('trust proxy', trustProxyHops());
     app.get('/ip', (req, res) => res.json({ ip: getClientIp(req) }));
 
     const res = await request(app)
       .get('/ip')
       .set('CloudFront-Viewer-Address', '203.0.113.50:12345')
-      .set('X-Forwarded-For', '1.2.3.4, 5.6.7.8');
+      .set('X-Forwarded-For', '1.2.3.4, 5.6.7.8, 9.9.9.9, 10.0.0.1, 10.0.0.2, 10.0.0.3');
 
     expect(res.body.ip).toBe('203.0.113.50');
+    delete process.env.SHELFDROP_TRUST_PROXY_HOPS;
   });
 
-  it('does not treat client-supplied X-Forwarded-For as identity without CloudFront header', async () => {
+  it('does not treat each forged X-Forwarded-For prefix as a new visitor without CloudFront header', async () => {
+    process.env.SHELFDROP_TRUST_PROXY_HOPS = '4';
+    process.env.SHELFDROP_DEPLOYED = '1';
     const app = express();
-    app.set('trust proxy', 1);
+    app.set('trust proxy', trustProxyHops());
     app.get('/ip', (req, res) => res.json({ ip: getClientIp(req) }));
 
-    const res = await request(app).get('/ip').set('X-Forwarded-For', '1.2.3.4');
+    const suffix = '203.0.113.88, 10.11.12.1, 10.11.12.2, 10.11.12.3';
+    const a = await request(app).get('/ip').set('X-Forwarded-For', `1.2.3.4, ${suffix}`);
+    const b = await request(app).get('/ip').set('X-Forwarded-For', `5.6.7.8, ${suffix}`);
 
-    expect(res.body.ip).not.toBe('1.2.3.4');
+    expect(a.body.ip).toBe('203.0.113.88');
+    expect(b.body.ip).toBe('203.0.113.88');
+    delete process.env.SHELFDROP_TRUST_PROXY_HOPS;
+    delete process.env.SHELFDROP_DEPLOYED;
   });
 });

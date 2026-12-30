@@ -62,8 +62,10 @@ async function mode(): Promise<'postgres' | 'memory'> {
 }
 
 export async function initShelfStore(): Promise<void> {
+  if (cached === 'postgres') return;
   if (isDeployedRuntime()) {
     if (!(await postgresReachableWithRetry())) {
+      cached = null;
       throw new ServiceUnavailableError();
     }
     cached = 'postgres';

@@ -1,28 +1,79 @@
 import type { Request } from 'express';
+import { isDeployedRuntime } from './runtime.js';
+
+/**
+ * Proxy hops to trust for `X-Forwarded-For` on Amplify Gen 3 hosting.
+ * @see @aws-amplifygen3/adapter-nodejs — viewer IP is the fourth entry from the end;
+ * the three after it are platform proxies; earlier entries may be client-supplied.
+ */
+export function trustProxyHops(): number {
+  const raw = process.env.SHELFDROP_TRUST_PROXY_HOPS ?? process.env.TRUST_PROXY_HOPS;
+  if (raw !== undefined && raw !== '') {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n >= 0) return Math.floor(n);
+  }
+  return isDeployedRuntime() ? 4 : 1;
+}
+
+/** Strip `:port` from `CloudFront-Viewer-Address` or an XFF token. */
+export function parseIpToken(token: string): string | null {
+  const t = token.trim();
+  if (!t) return null;
+  if (t.startsWith('[') && t.includes(']:')) {
+    return t.slice(1, t.indexOf(']:')) || null;
+  }
+  const lastColon = t.lastIndexOf(':');
+  if (lastColon > 0 && t.includes('.') && /^\d+$/.test(t.slice(lastColon + 1))) {
+    return t.slice(0, lastColon);
+  }
+  return t;
+}
+
+export function splitXForwardedFor(xff: string): string[] {
+  return xff
+    .split(',')
+    .map((p) => parseIpToken(p))
+    .filter((p): p is string => Boolean(p));
+}
+
+/**
+ * Viewer IP from an `X-Forwarded-For` chain on Amplify / CloudFront.
+ * CloudFront appends the TCP viewer to the end; Amplify adds three proxy hops after the viewer.
+ */
+export function clientIpFromXForwardedFor(xff: string, hopsFromEnd = trustProxyHops()): string | null {
+  const parts = splitXForwardedFor(xff);
+  if (parts.length === 0) return null;
+  if (parts.length >= hopsFromEnd && hopsFromEnd > 0) {
+    return parts[parts.length - hopsFromEnd] ?? null;
+  }
+  // Minimal chain (e.g. only CloudFront): viewer is the last hop CloudFront appended.
+  return parts[parts.length - 1] ?? null;
+}
 
 /**
  * Client IP for rate limiting behind Amplify / CloudFront.
  *
- * CloudFront sets `CloudFront-Viewer-Address` to the viewer IP; clients cannot forge it on
- * traffic that actually passed through CloudFront. When that header is absent (local tests),
- * Express `req.ip` is used with `trust proxy` set to 1 so only the immediate proxy hop is
- * trusted — a raw `X-Forwarded-For` from the TCP client is not used as the identity.
+ * Prefer `CloudFront-Viewer-Address` when the edge sets it (not forgeable on CDN traffic).
+ * Otherwise use the trusted index in `X-Forwarded-For`, never a client-forged leftmost entry alone.
  */
 export function getClientIp(req: Request): string {
   const viewer = req.headers['cloudfront-viewer-address'];
   if (typeof viewer === 'string') {
-    const trimmed = viewer.trim();
-    if (trimmed.includes(':') && trimmed.includes('.')) {
-      return trimmed.slice(0, trimmed.lastIndexOf(':'));
-    }
-    if (trimmed.includes('.') || trimmed.includes(':')) {
-      return trimmed;
-    }
+    const ip = parseIpToken(viewer.trim());
+    if (ip) return ip;
   }
-  // Without a platform viewer header, do not trust a client-supplied X-Forwarded-For chain.
-  if (req.headers['x-forwarded-for']) {
-    const remote = req.socket?.remoteAddress?.replace(/^::ffff:/, '') ?? '';
-    if (remote) return remote;
+
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) {
+    const fromChain = clientIpFromXForwardedFor(xff);
+    if (fromChain) return fromChain;
   }
-  return req.ip ?? req.socket?.remoteAddress ?? 'unknown';
+
+  const sock = req.socket?.remoteAddress?.replace(/^::ffff:/, '') ?? '';
+  if (sock) return sock;
+  return req.ip?.replace(/^::ffff:/, '') ?? 'unknown';
+}
+
+export function hashIpForDiagnostics(ip: string): string {
+  return Buffer.from(ip).toString('base64url').slice(0, 12);
 }
