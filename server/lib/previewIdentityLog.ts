@@ -1,12 +1,11 @@
 import type { Request } from 'express';
 import { getClientIpDiagnostics, type ClientIpDiagnostics } from './clientIp.js';
-import { isPreviewEnvironment } from './runtime.js';
-
 const MAX = 80;
 const buffer: ClientIpDiagnostics[] = [];
 
+/** Only set on the preview environment (never production). */
 export function isPreviewIdentityLogEnabled(): boolean {
-  return isPreviewEnvironment() && process.env.SHELFDROP_PREVIEW_IDENTITY_LOG === '1';
+  return process.env.SHELFDROP_PREVIEW_IDENTITY_LOG === '1';
 }
 
 export function recordExtractIdentity(req: Request, chosenIp: string): void {
