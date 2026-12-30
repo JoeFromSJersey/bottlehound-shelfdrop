@@ -110,16 +110,20 @@ export function getClientIp(req: Request): string {
   const diag = getClientIpDiagnostics(req);
 
   if (isDeployedRuntime()) {
-    const xffViewer = diag.xffParts.length ? diag.viewerFromAwsSkip : null;
     const cfRaw = diag.cloudFrontViewerAddress;
     const cfIp = cfRaw ? parseIpToken(cfRaw.trim()) : null;
-    const cfOk = cfIp && !isInfrastructureHop(cfIp);
     const firstHop = diag.xffParts[0];
-    if (cfOk && firstHop === cfIp) {
+    // Amplify/CloudFront prepends the viewer TCP source as XFF[0]; matches Viewer-Address (preview logs).
+    // Edge/NAT addresses are often in AWS ranges — still one stable bucket per TCP source.
+    if (cfIp && firstHop === cfIp) {
       return cfIp;
     }
+    const xffViewer = diag.xffParts.length ? diag.viewerFromAwsSkip : null;
     if (xffViewer) return xffViewer;
-    if (cfOk && (!xffViewer || isInfrastructureHop(xffViewer))) {
+    if (cfIp && !isInfrastructureHop(cfIp)) {
+      return cfIp;
+    }
+    if (cfIp) {
       return cfIp;
     }
   }
