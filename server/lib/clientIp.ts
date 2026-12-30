@@ -109,9 +109,16 @@ export function getClientIpDiagnostics(req: Request): ClientIpDiagnostics {
 export function getClientIp(req: Request): string {
   const diag = getClientIpDiagnostics(req);
 
-  if (isDeployedRuntime() && diag.xffParts.length > 0) {
-    const viewer = diag.viewerFromAwsSkip;
-    if (viewer) return viewer;
+  if (isDeployedRuntime()) {
+    const xffViewer = diag.xffParts.length ? diag.viewerFromAwsSkip : null;
+    const cfRaw = diag.cloudFrontViewerAddress;
+    const cfIp = cfRaw ? parseIpToken(cfRaw.trim()) : null;
+    const cfOk = cfIp && !isInfrastructureHop(cfIp);
+    if (cfOk && (!xffViewer || xffViewer === cfIp || isInfrastructureHop(xffViewer))) {
+      return cfIp;
+    }
+    if (xffViewer) return xffViewer;
+    if (cfOk) return cfIp;
   }
 
   const xff = diag.xForwardedForRaw;

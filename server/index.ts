@@ -14,7 +14,7 @@ import {
 import { getClientIp, getClientIpDiagnostics, trustProxyHops } from './lib/clientIp.js';
 import {
   drainPreviewIdentityLog,
-  isPreviewIdentityLogEnabled,
+  isPreviewIdentityLogAvailable,
   recordExtractIdentity,
 } from './lib/previewIdentityLog.js';
 import { isHttpError, ServiceUnavailableError } from './lib/serviceErrors.js';
@@ -76,7 +76,7 @@ export function createApp() {
   });
 
   app.get('/api/_preview/identity-log', (req, res) => {
-    if (!isPreviewIdentityLogEnabled()) {
+    if (!isPreviewIdentityLogAvailable(req)) {
       res.status(404).json({ error: 'not found', code: 'not_found' });
       return;
     }

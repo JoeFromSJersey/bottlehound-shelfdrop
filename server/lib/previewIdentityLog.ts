@@ -8,8 +8,17 @@ export function isPreviewIdentityLogEnabled(): boolean {
   return process.env.SHELFDROP_PREVIEW_IDENTITY_LOG === '1';
 }
 
+export function isPreviewIdentityLogAvailable(req: Request): boolean {
+  return previewHost(req) || isPreviewIdentityLogEnabled();
+}
+
+function previewHost(req: Request): boolean {
+  const host = (req.headers.host ?? '').toLowerCase();
+  return host.includes('preview');
+}
+
 export function recordExtractIdentity(req: Request, chosenIp: string): void {
-  if (!isPreviewIdentityLogEnabled()) return;
+  if (!previewHost(req) && !isPreviewIdentityLogEnabled()) return;
   const entry = getClientIpDiagnostics(req);
   entry.chosenIp = chosenIp;
   buffer.push(entry);
