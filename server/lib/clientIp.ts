@@ -49,6 +49,15 @@ export function clientIpFromXForwardedFor(xff: string, hopsFromEnd = trustProxyH
   return parts[parts.length - 1] ?? null;
 }
 
+/** Viewer hop: last four XFF entries are viewer + three Amplify proxies (tail survives forged prefixes). */
+export function viewerIpFromAmplifyXffParts(parts: string[]): string | null {
+  if (parts.length === 0) return null;
+  if (parts.length >= 4) {
+    return parts[parts.length - 4] ?? null;
+  }
+  return parts[parts.length - 1] ?? null;
+}
+
 /**
  * Client IP for rate limiting behind Amplify / CloudFront.
  *
@@ -57,15 +66,20 @@ export function clientIpFromXForwardedFor(xff: string, hopsFromEnd = trustProxyH
  * or raw socket addresses. Locally, fall back to manual XFF parsing or `req.ip`.
  */
 export function getClientIp(req: Request): string {
-  if (isDeployedRuntime() || trustProxyHops() > 1) {
-    const viaExpress = req.ip?.replace(/^::ffff:/, '').trim();
-    if (viaExpress) return viaExpress;
-  }
-
   const xff = req.headers['x-forwarded-for'];
   if (typeof xff === 'string' && xff.trim()) {
+    const parts = splitXForwardedFor(xff);
+    if (isDeployedRuntime()) {
+      const viewer = viewerIpFromAmplifyXffParts(parts);
+      if (viewer) return viewer;
+    }
     const fromChain = clientIpFromXForwardedFor(xff);
     if (fromChain) return fromChain;
+  }
+
+  if (!isDeployedRuntime() && trustProxyHops() > 1) {
+    const viaExpress = req.ip?.replace(/^::ffff:/, '').trim();
+    if (viaExpress) return viaExpress;
   }
 
   if (!isDeployedRuntime()) {

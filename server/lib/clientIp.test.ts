@@ -5,12 +5,23 @@ import {
   clientIpFromXForwardedFor,
   getClientIp,
   parseIpToken,
+  splitXForwardedFor,
   trustProxyHops,
+  viewerIpFromAmplifyXffParts,
 } from './clientIp.js';
 
 describe('parseIpToken', () => {
   it('strips IPv4 source port from CloudFront-Viewer-Address shape', () => {
     expect(parseIpToken('203.0.113.50:12345')).toBe('203.0.113.50');
+  });
+});
+
+describe('viewerIpFromAmplifyXffParts', () => {
+  it('uses the first hop of the last four (viewer) when forged prefixes are prepended', () => {
+    const viewer = '203.0.113.77';
+    const tail = `${viewer}, 10.11.12.1, 10.11.12.2, 10.11.12.3`;
+    const parts = splitXForwardedFor(`9.9.9.9, 8.8.8.8, ${tail}`);
+    expect(viewerIpFromAmplifyXffParts(parts)).toBe(viewer);
   });
 });
 
@@ -37,7 +48,7 @@ describe('clientIpFromXForwardedFor (Amplify-shaped chains)', () => {
 });
 
 describe('getClientIp', () => {
-  it('on deployed, Express trust-proxy extracts viewer (4th from end) and ignores forged CF header', async () => {
+  it('on deployed, uses last-four XFF tail for viewer and ignores forged CloudFront header', async () => {
     process.env.SHELFDROP_TRUST_PROXY_HOPS = '4';
     process.env.SHELFDROP_DEPLOYED = '1';
     const app = express();
