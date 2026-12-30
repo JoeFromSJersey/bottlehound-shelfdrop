@@ -13,7 +13,9 @@
   },
   "env": {
     "production": {},
-    "preview": {}
+    "preview": {
+      "SHELFDROP_PREVIEW_IDENTITY_LOG": "1"
+    }
   },
   "backend": {
     "auth": {
