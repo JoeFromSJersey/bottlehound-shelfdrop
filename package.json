@@ -13,7 +13,7 @@
     "start": "node dist-server/index.js",
     "test": "npm run bundle:aws-ip-ranges && vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit"
+    "typecheck": "npm run bundle:aws-ip-ranges && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit"
   },
   "dependencies": {
     "@aws-amplifygen3/auth-js": "^1.0.0",
