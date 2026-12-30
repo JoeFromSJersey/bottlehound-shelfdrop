@@ -37,19 +37,22 @@ describe('clientIpFromXForwardedFor (Amplify-shaped chains)', () => {
 });
 
 describe('getClientIp', () => {
-  it('prefers CloudFront-Viewer-Address over forged X-Forwarded-For', async () => {
+  it('on deployed, ignores forged CloudFront-Viewer-Address and uses X-Forwarded-For', async () => {
     process.env.SHELFDROP_TRUST_PROXY_HOPS = '4';
+    process.env.SHELFDROP_DEPLOYED = '1';
     const app = express();
     app.set('trust proxy', trustProxyHops());
     app.get('/ip', (req, res) => res.json({ ip: getClientIp(req) }));
 
+    const chain = '203.0.113.77, 10.11.12.1, 10.11.12.2, 10.11.12.3';
     const res = await request(app)
       .get('/ip')
-      .set('CloudFront-Viewer-Address', '203.0.113.50:12345')
-      .set('X-Forwarded-For', '1.2.3.4, 5.6.7.8, 9.9.9.9, 10.0.0.1, 10.0.0.2, 10.0.0.3');
+      .set('CloudFront-Viewer-Address', '1.2.3.4:9999')
+      .set('X-Forwarded-For', `9.9.9.9, ${chain}`);
 
-    expect(res.body.ip).toBe('203.0.113.50');
+    expect(res.body.ip).toBe('203.0.113.77');
     delete process.env.SHELFDROP_TRUST_PROXY_HOPS;
+    delete process.env.SHELFDROP_DEPLOYED;
   });
 
   it('does not treat each forged X-Forwarded-For prefix as a new visitor without CloudFront header', async () => {

@@ -46,27 +46,30 @@ export function clientIpFromXForwardedFor(xff: string, hopsFromEnd = trustProxyH
   if (parts.length >= hopsFromEnd && hopsFromEnd > 0) {
     return parts[parts.length - hopsFromEnd] ?? null;
   }
-  // Minimal chain (e.g. only CloudFront): viewer is the last hop CloudFront appended.
   return parts[parts.length - 1] ?? null;
 }
 
 /**
  * Client IP for rate limiting behind Amplify / CloudFront.
  *
- * Prefer `CloudFront-Viewer-Address` when the edge sets it (not forgeable on CDN traffic).
- * Otherwise use the trusted index in `X-Forwarded-For`, never a client-forged leftmost entry alone.
+ * On deployed Amplify compute, the viewer address is the fourth `X-Forwarded-For` hop from the
+ * end (platform proxies are the last three). Client-supplied prefixes do not move that index.
+ * `CloudFront-Viewer-Address` is not used on deploy: Amplify does not guarantee it overwrites
+ * viewer-supplied values on every route.
  */
 export function getClientIp(req: Request): string {
-  const viewer = req.headers['cloudfront-viewer-address'];
-  if (typeof viewer === 'string') {
-    const ip = parseIpToken(viewer.trim());
-    if (ip) return ip;
-  }
-
   const xff = req.headers['x-forwarded-for'];
   if (typeof xff === 'string' && xff.trim()) {
     const fromChain = clientIpFromXForwardedFor(xff);
     if (fromChain) return fromChain;
+  }
+
+  if (!isDeployedRuntime()) {
+    const viewer = req.headers['cloudfront-viewer-address'];
+    if (typeof viewer === 'string') {
+      const ip = parseIpToken(viewer.trim());
+      if (ip) return ip;
+    }
   }
 
   const sock = req.socket?.remoteAddress?.replace(/^::ffff:/, '') ?? '';
