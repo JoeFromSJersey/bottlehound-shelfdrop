@@ -10,16 +10,7 @@ import {
   checkDemoResetRate,
   checkDemoToggleRate,
 } from './lib/demoGuard.js';
-import {
-  clientIpFromXForwardedFor,
-  getClientIp,
-  hashIpForDiagnostics,
-  splitXForwardedFor,
-  trustProxyHops,
-} from './lib/clientIp.js';
-import { createClientFromEnv } from '@aws-amplifygen3/backend-client-js';
-import { fromNodeProviderChain } from '@aws-sdk/credential-providers';
-import { hashClientIdentity } from './lib/rateLimit.js';
+import { getClientIp, trustProxyHops } from './lib/clientIp.js';
 import { isHttpError, ServiceUnavailableError } from './lib/serviceErrors.js';
 import { validateDropFields, validateStoreCreate, validateStorePatch } from './lib/validateInput.js';
 import { toPublicFeed } from './lib/feed.js';
@@ -56,69 +47,6 @@ export function createApp() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'shelfdrop', version: '0.1.0-alpha' });
-  });
-
-  async function clientIdentityDiag(req: express.Request, res: express.Response) {
-    if (process.env.SHELFDROP_RATE_LIMIT_DIAG !== '1') {
-      res.status(404).json({ error: 'not_found' });
-      return;
-    }
-    const xffRaw = typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'] : '';
-    const parts = xffRaw ? splitXForwardedFor(xffRaw) : [];
-    const resolved = getClientIp(req);
-    const socket = req.socket?.remoteAddress?.replace(/^::ffff:/, '') ?? '';
-    let rateCounterSummary: unknown = null;
-    if (process.env.AMPLIFY_BACKEND_URL) {
-      try {
-        const admin = createClientFromEnv({ awsCredentialsProvider: fromNodeProviderChain() });
-        const { data, error } = await admin
-          .from('shelfdrop_rate_counters')
-          .select('scope,bucket_id,count,window_key');
-        if (error) rateCounterSummary = { error: error.message };
-        else {
-          rateCounterSummary = (data ?? []).map((row) => ({
-            scope: row.scope,
-            bucketIdPrefix: String(row.bucket_id).slice(0, 8),
-            count: row.count,
-            windowKey: row.window_key,
-          }));
-        }
-      } catch (e) {
-        rateCounterSummary = { error: e instanceof Error ? e.message : String(e) };
-      }
-    }
-    res.json({
-      method: req.method,
-      trustHops: trustProxyHops(),
-      hasCloudFrontViewer: typeof req.headers['cloudfront-viewer-address'] === 'string',
-      xffPartCount: parts.length,
-      xffTailHashes: parts.slice(-5).map((p) => hashIpForDiagnostics(p)),
-      resolvedIdentityHash: hashClientIdentity(resolved),
-      resolvedIdentityStableAcrossForgedPrefix:
-        parts.length >= 4
-          ? hashClientIdentity(clientIpFromXForwardedFor(xffRaw) ?? '')
-          : null,
-      socketHash: hashIpForDiagnostics(socket),
-      reqIpHash: hashIpForDiagnostics(req.ip ?? ''),
-      rateCounterSummary,
-    });
-  }
-
-  /** Preview-only: hashed header chain diagnostics (set SHELFDROP_RATE_LIMIT_DIAG=1). */
-  app.get('/api/_diag/client-identity', async (req, res) => {
-    if (process.env.SHELFDROP_RATE_LIMIT_DIAG !== '1') {
-      res.status(404).json({ error: 'not_found' });
-      return;
-    }
-    await clientIdentityDiag(req, res);
-  });
-
-  app.post('/api/_diag/client-identity', async (req, res) => {
-    if (process.env.SHELFDROP_RATE_LIMIT_DIAG !== '1') {
-      res.status(404).json({ error: 'not_found' });
-      return;
-    }
-    await clientIdentityDiag(req, res);
   });
 
   app.use(async (_req, _res, next) => {
