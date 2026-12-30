@@ -3,118 +3,145 @@ export function CostPage() {
     <div className="container" style={{ maxWidth: 720 }}>
       <h1>Transparent operating costs</h1>
       <p style={{ color: 'var(--text-muted)' }}>
-        ShelfDrop is designed to run on AWS Amplify Gen 3 free tier for indie shops, with optional Amazon Bedrock
-        vision per shelf photo. This page supports the Builder Center hackathon article requirement (500+ words).
+        ShelfDrop is designed for indie shops on the AWS Amplify Gen 3 <strong>Basic ($0/mo)</strong> plan, with
+        optional Amazon Bedrock vision when an owner snaps a shelf photo. Figures below follow{' '}
+        <a href="https://aws.amazon.com/amplify/pricing/" rel="noreferrer">
+          Amplify pricing
+        </a>{' '}
+        and{' '}
+        <a href="https://aws.amazon.com/bedrock/pricing/" rel="noreferrer">
+          Amazon Bedrock pricing
+        </a>{' '}
+        as of early 2027.
       </p>
 
       <section className="card" style={{ marginTop: '1.5rem' }}>
-        <h2>Monthly baseline (typical indie shop)</h2>
+        <h2>Amplify Gen 3 Basic (account allowances)</h2>
+        <p style={{ color: 'var(--text-muted)' }}>
+          ShelfDrop runs on the <strong>Basic</strong> plan: <strong>$0/month</strong> for Amplify itself. When an
+          allowance is used up, that <em>resource pauses until the next billing cycle</em>—Basic does not bill
+          optional overages (unlike Pro/Pro Plus, where overages are off by default and can be capped). Other AWS
+          services you attach, such as Bedrock, bill at their own rates.
+        </p>
+        <ul style={{ color: 'var(--text-muted)', lineHeight: 1.6 }}>
+          <li>
+            <strong>Hosting compute (builds + server rendering):</strong> <strong>5 vCPU-hours</strong> and{' '}
+            <strong>400 GB-hours</strong> memory per month, shared across your account (preview builds count toward
+            this pool). Batch preview deploys during development to stay inside the allowance.
+          </li>
+          <li>
+            <strong>Backend compute (Postgres + Data API + Auth):</strong>{' '}
+            <strong>100 BCU-hours per backend</strong> per month (preview and production branches on the same backend
+            share this pool). While awake the backend uses at least <strong>0.5 BCU</strong>; after ~5 minutes idle it
+            sleeps at <strong>0 BCU</strong>. On Basic, auto-scaling tops out at <strong>1 BCU</strong> (plan limit—not
+            configured in <code>amplify.jsonc</code>).
+          </li>
+          <li>
+            <strong>Database storage:</strong> <strong>1 GB-month per backend</strong> included.
+          </li>
+          <li>
+            <strong>CDN:</strong> <strong>1M requests</strong> and <strong>100 GB</strong> data transfer included;
+            delivery pauses at the cap on Basic.
+          </li>
+        </ul>
+      </section>
+
+      <section className="card" style={{ marginTop: '1rem' }}>
+        <h2>January 2027 estimate (ShelfDrop on Basic)</h2>
+        <p style={{ color: 'var(--text-muted)' }}>
+          One Amplify backend with <strong>preview</strong> and <strong>production</strong> branches, light shop-owner
+          traffic, demo shelf use for judges, and <strong>batched preview deploys</strong> (not every CI push).
+        </p>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.95rem' }}>
           <thead>
             <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}>
-              <th style={{ padding: '0.5rem 0' }}>Component</th>
-              <th>Est. cost</th>
+              <th style={{ padding: '0.5rem 0' }}>Line item</th>
+              <th>Expected</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td style={{ padding: '0.5rem 0' }}>AWS Amplify Gen 3 hosting (free tier)</td>
-              <td>$0 / mo</td>
+              <td style={{ padding: '0.5rem 0' }}>Amplify plan fee</td>
+              <td>$0</td>
             </tr>
             <tr>
-              <td style={{ padding: '0.5rem 0' }}>Amplify Gen 3 Postgres (1 backend capacity unit on preview/prod)</td>
-              <td>See database line below</td>
+              <td style={{ padding: '0.5rem 0' }}>Build / hosting vCPU-hours (5 included)</td>
+              <td>$0 if within allowance; hosting pauses if exceeded</td>
             </tr>
             <tr>
-              <td style={{ padding: '0.5rem 0' }}>Social cards &amp; QR posters (client-side Canvas)</td>
-              <td>$0 / mo</td>
+              <td style={{ padding: '0.5rem 0' }}>Backend BCU-hours (100 per backend)</td>
+              <td>
+                Example: ~2 h awake/day at 0.5 BCU × 31 days ≈ <strong>31 BCU-hours</strong>—inside allowance →{' '}
+                <strong>$0</strong>
+              </td>
             </tr>
             <tr>
-              <td style={{ padding: '0.5rem 0' }}>Outbound webhooks (store → Bottle Hound future ingest)</td>
-              <td>$0 marginal (HTTPS only)</td>
+              <td style={{ padding: '0.5rem 0' }}>Database storage (&lt;1 GB)</td>
+              <td>$0 on Basic</td>
+            </tr>
+            <tr>
+              <td style={{ padding: '0.5rem 0' }}>Social cards &amp; QR posters (browser Canvas)</td>
+              <td>$0</td>
+            </tr>
+            <tr>
+              <td style={{ padding: '0.5rem 0' }}>Outbound HTTPS webhooks</td>
+              <td>$0 marginal</td>
             </tr>
           </tbody>
         </table>
+        <p style={{ color: 'var(--text-muted)', marginTop: '0.75rem' }}>
+          If backend compute were somehow <em>continuously</em> awake all month at 0.5 BCU, usage would be about{' '}
+          <strong>365 BCU-hours</strong>—above the 100-hour Basic allowance. On Basic, Amplify{' '}
+          <strong>pauses</strong> backend-dependent features rather than charging BCU overage. Pro plans can enable paid
+          overages; ShelfDrop is intentionally on Basic for the contest alpha.
+        </p>
       </section>
 
       <section className="card" style={{ marginTop: '1rem' }}>
-        <h2>Variable: Amazon Bedrock vision (Snap-to-Drop)</h2>
+        <h2>Variable: Amazon Bedrock (Snap-to-Drop)</h2>
         <p>
-          When a store owner uploads a shelf photo, the Node API calls Amazon Bedrock vision on the server, never from the
-          browser. Deployed environments return a clear error if reading fails; a deterministic mock exists only for local
-          development and tests when <code>SHELFDROP_ALLOW_MOCK_EXTRACTOR=1</code>.
+          The Node API calls <strong>Amazon Nova Lite</strong> on the server only. Deployed hosts error clearly when
+          vision is unavailable; deterministic mock extraction is allowed only for local/tests with{' '}
+          <code>SHELFDROP_ALLOW_MOCK_EXTRACTOR=1</code>.
         </p>
         <p style={{ color: 'var(--text-muted)' }}>
-          <strong>Per photo (example US East):</strong> Amazon Nova Lite on-demand pricing is about{' '}
-          <strong>$0.00006 per image input</strong> plus <strong>$0.00024 per 1K output tokens</strong> (each read uses a
-          small JSON payload, typically well under one cent). Source:{' '}
+          Nova Lite is billed <strong>per token</strong>, not per photo flat rate. Published US on-demand rates for Nova
+          Lite understanding models are on the order of{' '}
+          <strong>$0.00006 per 1,000 input tokens</strong> and{' '}
+          <strong>$0.00024 per 1,000 output tokens</strong> (see the Amazon Nova table on{' '}
           <a href="https://aws.amazon.com/bedrock/pricing/" rel="noreferrer">
-            AWS Bedrock pricing
+            Bedrock pricing
           </a>
-          . Public <code>/api/extract</code> is rate limited (12 requests per minute per IP, 5&nbsp;MB max, JPEG/PNG/WebP
-          only).
-        </p>
-      </section>
-
-      <section className="card" style={{ marginTop: '1rem' }}>
-        <h2>Amplify Postgres + Auth (managed backend)</h2>
-        <p style={{ color: 'var(--text-muted)' }}>
-          ShelfDrop stores, drops, and owner accounts live in the Amplify Gen 3 backend (Postgres, Data API, and Auth). This
-          app is on the <strong>Basic ($0/mo) plan</strong> with <strong>maxBackendCapacityUnits: 1</strong> on preview and
-          production. Published rates (US): <strong>$0.10 per BCU-hour</strong> overage and <strong>$0.125 per GB-month</strong>{' '}
-          database storage overage (
-          <a href="https://aws.amazon.com/amplify/pricing/" rel="noreferrer">
-            Amplify pricing
-          </a>
-          ,{' '}
-          <a href="https://docs.aws.amazon.com/amplify/latest/userguide/pricing.html" rel="noreferrer">
-            spend limits
-          </a>
-          ). While a backend is awake the minimum is <strong>0.5 BCU</strong>; after 5 minutes idle it sleeps at{' '}
-          <strong>0 BCU</strong> (storage still accrues).
+          ). A shelf photo is sent as <strong>image input tokens</strong> plus a short text prompt; the model returns a
+          small JSON object (output tokens). At indie volumes, each read is typically <strong>well under $0.01</strong>.
         </p>
         <p style={{ color: 'var(--text-muted)' }}>
-          <strong>January 2026 estimate (preview + production branches, one backend):</strong> Basic includes{' '}
-          <strong>100 BCU-hours per backend</strong> per month across its branches. If each branch stays awake about 2 hours
-          per day at the 0.5 BCU floor, usage is about 2 × 0.5 × 2 h × 31 days ≈ <strong>62 BCU-hours</strong>, which stays
-          inside the included 100 and costs <strong>$0 backend compute overage</strong>. Storage is well under the 1 GB-month
-          per backend allowance, so storage overage is also <strong>$0</strong>. Continuous warm traffic (never sleeping) at
-          0.5 BCU for 31 days on two branches would be about 744 BCU-hours before allowance and could reach roughly{' '}
-          <strong>$64/mo</strong> in BCU overage; that is not expected at contest traffic.
+          Abuse protection: <code>/api/extract</code> uses shared Postgres rate counters (per-IP hashed), a default{' '}
+          <strong>500 reads/day</strong> global cap (<code>SHELFDROP_EXTRACT_DAILY_CAP</code>), and refuses reads if the
+          limiter database is unreachable. File size and type limits still apply.
         </p>
       </section>
 
       <article style={{ marginTop: '1.5rem', lineHeight: 1.65, color: 'var(--text-muted)' }}>
         <h2 style={{ color: 'var(--text)' }}>Why this architecture stays cheap</h2>
         <p>
-          Independent spirits retailers do not need another SaaS dashboard with per-seat pricing. ShelfDrop keeps the
-          expensive work where AWS already subsidizes newcomers: static and serverless delivery on Amplify, managed
-          Postgres for authoritative inventory state, and pay-per-inference vision only when someone actually photographs
-          a label. Marketing assets (Instagram story cards, square feed graphics, and printable QR posters) render
-          entirely in the shopper&apos;s browser with HTML5 Canvas. That deliberate choice removes Canva API fees, image CDN
-          charges, and third-party template libraries from the monthly bill.
+          Independent spirits retailers do not need another SaaS dashboard with per-seat pricing. ShelfDrop keeps hosting
+          on Amplify Basic, authoritative inventory in managed Postgres, and pay-per-token vision only when someone
+          photographs a label. Marketing assets render in the browser with HTML5 Canvas—no template API or CDN image
+          pipeline fees.
         </p>
         <p>
-          The public shelf page is informational only (21+, no cart, no checkout). That scope avoids payment compliance
-          costs and keeps the attack surface small. Store owners authenticate through Amplify Auth in production; the hackathon
-          demo store at <code>/s/pine-barrens-spirits</code> works without a login wall so automated graders and judges can
-          exercise Snap-to-Drop, stock toggles, PNG exports, and the JSON feed in one click.
+          The public shelf is informational only (21+, no cart). Store owners authenticate with Amplify Auth; the demo
+          shelf at <code>/s/pine-barrens-spirits</code> stays open so judges can test Snap-to-Drop, stock toggles, PNG
+          exports, and the JSON feed without signing in.
         </p>
         <p>
-          Future integration with Bottle Hound uses a read-only JSON feed and HMAC-signed webhooks, not a shared private
-          database, so ShelfDrop can deploy on its own AWS account without leaking Bottle Hound scrapers or internal API keys.
-          Operating two repos on free-tier Amplify stacks remains realistic for early alpha validation across a handful of
-          South Jersey partner shops.
+          Bottle Hound integration is a read-only JSON feed plus optional HMAC webhooks—no shared private database.
+          Operating ShelfDrop on its own AWS account keeps Bottle Hound credentials out of this repo.
         </p>
         <p>
-          As traffic grows, the first likely paid knob is Bedrock inference volume, not hosting. Amplify&apos;s environment
-          model lets you validate in <code>preview</code>, promote to <code>production</code> at{' '}
-          <code>shelfdrop.bottlehoundapp.com</code>, and roll back in one step if a deployment misbehaves, limiting the
-          financial blast radius of experiments.
-        </p>
-        <p>
-          <strong>Summary:</strong> $0/month platform baseline for the alpha, plus sub-dollar Bedrock usage for active photo
-          extraction. Client-side creative exports stay free forever at any scale we expect for craft shops.
+          <strong>Summary:</strong> $0/month Amplify platform baseline on Basic when allowances suffice, plus small
+          Bedrock token charges for active photo reads. Client-side creative exports stay free at craft-shop scale.
         </p>
       </article>
 

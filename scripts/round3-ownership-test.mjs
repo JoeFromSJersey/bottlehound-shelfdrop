@@ -1,7 +1,11 @@
 import { chromium } from 'playwright';
 
 const PREVIEW = 'https://preview-kuwd--shelfdrop.amplify.app';
-const pass = 'JudgePreview1!';
+const pass = process.env.SHELFDROP_PREVIEW_TEST_PASSWORD;
+if (!pass) {
+  console.error('Set SHELFDROP_PREVIEW_TEST_PASSWORD to run this script.');
+  process.exit(1);
+}
 
 async function registerAndSignIn(page, email) {
   await page.goto(`${PREVIEW}/dashboard`, { waitUntil: 'networkidle' });

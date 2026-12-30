@@ -1,4 +1,6 @@
 import { isAmplifyBackendConfigured } from '../lib/amplifyBackend.js';
+import { ServiceUnavailableError } from '../lib/serviceErrors.js';
+import { isDeployedRuntime } from '../lib/runtime.js';
 import type { Drop, DropStatus, Store, WebhookDelivery } from '../types.js';
 import { memoryStore } from './memoryStore.js';
 import { ensurePostgresReady, isPostgresShelfEnabled, postgresShelfStore } from './postgresShelfStore.js';
@@ -18,6 +20,7 @@ export type ShelfStore = {
     status?: DropStatus,
   ): Promise<Drop> | Drop;
   updateDrop(id: string, patch: Partial<Drop>): Promise<Drop | null> | Drop | null;
+  deleteDrop(id: string): Promise<boolean> | boolean;
   setDropStatus(id: string, status: DropStatus): Promise<Drop | null> | Drop | null;
   addWebhookDelivery(
     entry: Omit<WebhookDelivery, 'id' | 'createdAt'>,
@@ -27,8 +30,29 @@ export type ShelfStore = {
 
 let cached: 'postgres' | 'memory' | null = null;
 
+async function postgresReachableWithRetry(): Promise<boolean> {
+  const delays = [0, 400, 800, 1200, 2000];
+  for (const waitMs of delays) {
+    if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+    try {
+      await ensurePostgresReady();
+      if (await isPostgresShelfEnabled()) return true;
+    } catch (e) {
+      console.error('[shelf] postgres probe:', e);
+    }
+  }
+  return false;
+}
+
 async function mode(): Promise<'postgres' | 'memory'> {
   if (cached) return cached;
+  if (isDeployedRuntime()) {
+    if (!(await postgresReachableWithRetry())) {
+      throw new ServiceUnavailableError();
+    }
+    cached = 'postgres';
+    return cached;
+  }
   if (isAmplifyBackendConfigured() && (await isPostgresShelfEnabled())) {
     cached = 'postgres';
   } else {
@@ -38,6 +62,13 @@ async function mode(): Promise<'postgres' | 'memory'> {
 }
 
 export async function initShelfStore(): Promise<void> {
+  if (isDeployedRuntime()) {
+    if (!(await postgresReachableWithRetry())) {
+      throw new ServiceUnavailableError();
+    }
+    cached = 'postgres';
+    return;
+  }
   if (isAmplifyBackendConfigured() && (await isPostgresShelfEnabled())) {
     await ensurePostgresReady();
     cached = 'postgres';
