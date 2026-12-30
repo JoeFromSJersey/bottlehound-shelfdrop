@@ -1,18 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { AWS_IP_RANGE_BUNDLE } from './awsIpRanges.bundle.js';
 
-type RangeBundle = {
-  prefixes: { ip_prefix: string; service: string; region: string }[];
-  ipv6_prefixes: { ipv6_prefix: string; service: string; region: string }[];
-};
-
-let bundle: RangeBundle | null = null;
+type RangeBundle = typeof AWS_IP_RANGE_BUNDLE;
 
 function loadBundle(): RangeBundle {
-  if (bundle) return bundle;
-  const path = fileURLToPath(new URL('./awsIpRanges.bundle.json', import.meta.url));
-  bundle = JSON.parse(readFileSync(path, 'utf8')) as RangeBundle;
-  return bundle;
+  return AWS_IP_RANGE_BUNDLE;
 }
 
 function ipv4ToInt(ip: string): number | null {
@@ -116,9 +107,4 @@ export function isAwsHostedAddress(ip: string): boolean {
     return b.ipv6_prefixes.some((p) => ipv6InCidr(ip, p.ipv6_prefix));
   }
   return b.prefixes.some((p) => ipv4InCidr(ip, p.ip_prefix));
-}
-
-/** Test hook: clear cached bundle */
-export function _resetAwsIpBundleForTests(): void {
-  bundle = null;
 }
