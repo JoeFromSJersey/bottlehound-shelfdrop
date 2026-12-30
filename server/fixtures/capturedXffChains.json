@@ -1,0 +1,13 @@
+{
+  "description": "Amplify preview chains; viewer is rightmost public hop after skipping AWS + RFC1918 (see clientIp.test.ts). Live samples appended after preview measurement.",
+  "cases": [
+    {
+      "name": "forged-prefix-varying-same-viewer",
+      "chains": [
+        "1.1.1.1, 198.51.100.44, 13.32.0.5, 10.0.0.1",
+        "9.9.9.9, 8.8.8.8, 198.51.100.44, 13.32.0.5, 10.0.0.1"
+      ],
+      "expectedViewer": "198.51.100.44"
+    }
+  ]
+}

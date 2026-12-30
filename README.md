@@ -101,7 +101,8 @@ Hackathon evidence notes: [`docs/agent-toolkit-evidence.md`](docs/agent-toolkit-
 | `SHELFDROP_EXTRACT_DAILY_CAP` | Server | Shared app daily photo-read cap (default 500) |
 | `SHELFDROP_EXTRACT_VISITOR_DAILY_CAP` | Server | Per-visitor daily photo-read cap (default 60; checked before shared cap) |
 | `SHELFDROP_EXTRACT_PER_MINUTE` | Server | Per-visitor minute cap (default 12) |
-| `SHELFDROP_TRUST_PROXY_HOPS` / `TRUST_PROXY_HOPS` | Server | Amplify hosting viewer IP from `X-Forwarded-For` (default **4** on deploy) |
+| `SHELFDROP_TRUST_PROXY_HOPS` / `TRUST_PROXY_HOPS` | Server | Local dev only; deploy uses AWS ip-ranges walk on `X-Forwarded-For` |
+| `SHELFDROP_AWS_IP_REGIONS` | Build | Optional comma list limiting EC2 prefixes in bundled `ip-ranges.json` (unset = all EC2 regions) |
 | `SHELFDROP_RATE_LIMIT_SECRET` | Server secret | **Required in production/preview deploy.** HMAC key for rate-limit identity hashing (never the publishable key) |
 | `SHELFDROP_ALLOW_MOCK_EXTRACTOR` | Local only | Deterministic mock extract (never in deploy) |
 | `SHELFDROP_FILE_STORE` | Local | `1` to persist memory store JSON under `./data` |

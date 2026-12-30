@@ -5,7 +5,11 @@ const PREVIEW = process.env.SHELFDROP_PREVIEW_URL || 'https://preview-kuwd--shel
 const mode = process.argv[2] || 'plain';
 const COUNT = Number(process.argv[3]) || 15;
 const ROOT = new URL('../', import.meta.url).pathname;
-const TINY = await readFile(join(ROOT, 'public/brand/bottlehound-bear-96.png'));
+const PHOTO = await readFile(
+  join(ROOT, process.env.BURST_PHOTO || 'public/samples/sample-quillmarsh.jpg'),
+);
+const PHOTO_NAME = (process.env.BURST_PHOTO || 'public/samples/sample-quillmarsh.jpg').split('/').pop();
+const PHOTO_TYPE = PHOTO_NAME.endsWith('.png') ? 'image/png' : 'image/jpeg';
 const AMP_SUFFIX = '203.0.113.1, 10.20.30.1, 10.20.30.2, 10.20.30.3';
 
 function headersFor(i) {
@@ -30,15 +34,15 @@ function headersFor(i) {
 
 async function extract(i) {
   const form = new FormData();
-  form.append('photo', new Blob([TINY], { type: 'image/png' }), 'tiny.png');
+  form.append('photo', new Blob([PHOTO], { type: PHOTO_TYPE }), PHOTO_NAME);
   const res = await fetch(`${PREVIEW}/api/extract`, { method: 'POST', headers: headersFor(i), body: form });
   const body = await res.json().catch(() => null);
   const code = body && typeof body === 'object' && 'code' in body ? body.code : null;
   return { status: res.status, code };
 }
 
-const results = [];
-for (let i = 0; i < COUNT; i++) results.push(await extract(i));
+const startedAt = new Date().toISOString();
+const results = await Promise.all(Array.from({ length: COUNT }, (_, i) => extract(i)));
 
 console.log(
   JSON.stringify(
@@ -46,7 +50,7 @@ console.log(
       preview: PREVIEW,
       mode,
       count: COUNT,
-      startedAt: new Date().toISOString(),
+      startedAt,
       results,
       success: results.filter((r) => r.status !== 429).length,
       rateLimited: results.filter((r) => r.code === 'rate_limited').length,

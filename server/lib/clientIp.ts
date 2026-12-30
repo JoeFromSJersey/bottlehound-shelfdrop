@@ -1,10 +1,9 @@
 import type { Request } from 'express';
+import { isInfrastructureHop } from './awsIpRanges.js';
 import { isDeployedRuntime } from './runtime.js';
 
 /**
- * Proxy hops to trust for `X-Forwarded-For` on Amplify Gen 3 hosting.
- * @see @aws-amplifygen3/adapter-nodejs — viewer IP is the fourth entry from the end;
- * the three after it are platform proxies; earlier entries may be client-supplied.
+ * Proxy hops to trust for `X-Forwarded-For` on local dev / legacy paths.
  */
 export function trustProxyHops(): number {
   const raw = process.env.SHELFDROP_TRUST_PROXY_HOPS ?? process.env.TRUST_PROXY_HOPS;
@@ -37,8 +36,22 @@ export function splitXForwardedFor(xff: string): string[] {
 }
 
 /**
- * Viewer IP from an `X-Forwarded-For` chain on Amplify / CloudFront.
- * CloudFront appends the TCP viewer to the end; Amplify adds three proxy hops after the viewer.
+ * Walk `X-Forwarded-For` from the right; skip AWS (CloudFront / regional EC2) hops.
+ * First non-AWS address is the visitor TCP source CloudFront saw.
+ */
+export function viewerIpFromXffPartsSkippingAws(
+  parts: string[],
+  isInfra: (ip: string) => boolean = isInfrastructureHop,
+): string | null {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const ip = parts[i]!;
+    if (!isInfra(ip)) return ip;
+  }
+  return null;
+}
+
+/**
+ * @deprecated Fixed offset from end; unstable on Amplify when chain length varies.
  */
 export function clientIpFromXForwardedFor(xff: string, hopsFromEnd = trustProxyHops()): string | null {
   const parts = splitXForwardedFor(xff);
@@ -49,7 +62,7 @@ export function clientIpFromXForwardedFor(xff: string, hopsFromEnd = trustProxyH
   return parts[parts.length - 1] ?? null;
 }
 
-/** Viewer hop: last four XFF entries are viewer + three Amplify proxies (tail survives forged prefixes). */
+/** @deprecated */
 export function viewerIpFromAmplifyXffParts(parts: string[]): string | null {
   if (parts.length === 0) return null;
   if (parts.length >= 4) {
@@ -58,21 +71,51 @@ export function viewerIpFromAmplifyXffParts(parts: string[]): string | null {
   return parts[parts.length - 1] ?? null;
 }
 
+export type ClientIpDiagnostics = {
+  at: string;
+  xForwardedForRaw: string | null;
+  xffParts: string[];
+  cloudFrontViewerAddress: string | null;
+  xRealIp: string | null;
+  trueClientIp: string | null;
+  socketRemoteAddress: string | null;
+  viewerFromAwsSkip: string | null;
+  chosenIp?: string;
+};
+
+export function getClientIpDiagnostics(req: Request): ClientIpDiagnostics {
+  const xff = req.headers['x-forwarded-for'];
+  const xForwardedForRaw = typeof xff === 'string' ? xff : null;
+  const xffParts = xForwardedForRaw ? splitXForwardedFor(xForwardedForRaw) : [];
+  const cf = req.headers['cloudfront-viewer-address'];
+  const xReal = req.headers['x-real-ip'];
+  const tci = req.headers['true-client-ip'];
+  return {
+    at: new Date().toISOString(),
+    xForwardedForRaw,
+    xffParts,
+    cloudFrontViewerAddress: typeof cf === 'string' ? cf : null,
+    xRealIp: typeof xReal === 'string' ? xReal : null,
+    trueClientIp: typeof tci === 'string' ? tci : null,
+    socketRemoteAddress: req.socket?.remoteAddress?.replace(/^::ffff:/, '') ?? null,
+    viewerFromAwsSkip: xffParts.length ? viewerIpFromXffPartsSkippingAws(xffParts) : null,
+  };
+}
+
 /**
  * Client IP for rate limiting behind Amplify / CloudFront.
- *
- * On deployed Amplify compute, use Express `req.ip` with `trust proxy` set to four hops so the
- * framework extracts the viewer from `X-Forwarded-For`. Do not trust client `CloudFront-Viewer-Address`
- * or raw socket addresses. Locally, fall back to manual XFF parsing or `req.ip`.
+ * On deploy: right-to-left XFF walk skipping AWS-published ranges (bundled ip-ranges.json).
  */
 export function getClientIp(req: Request): string {
-  const xff = req.headers['x-forwarded-for'];
-  if (typeof xff === 'string' && xff.trim()) {
-    const parts = splitXForwardedFor(xff);
-    if (isDeployedRuntime()) {
-      const viewer = viewerIpFromAmplifyXffParts(parts);
-      if (viewer) return viewer;
-    }
+  const diag = getClientIpDiagnostics(req);
+
+  if (isDeployedRuntime() && diag.xffParts.length > 0) {
+    const viewer = diag.viewerFromAwsSkip;
+    if (viewer) return viewer;
+  }
+
+  const xff = diag.xForwardedForRaw;
+  if (xff) {
     const fromChain = clientIpFromXForwardedFor(xff);
     if (fromChain) return fromChain;
   }
@@ -83,15 +126,14 @@ export function getClientIp(req: Request): string {
   }
 
   if (!isDeployedRuntime()) {
-    const viewer = req.headers['cloudfront-viewer-address'];
-    if (typeof viewer === 'string') {
-      const ip = parseIpToken(viewer.trim());
+    const cf = diag.cloudFrontViewerAddress;
+    if (cf) {
+      const ip = parseIpToken(cf.trim());
       if (ip) return ip;
     }
   }
 
-  const sock = req.socket?.remoteAddress?.replace(/^::ffff:/, '') ?? '';
-  if (sock) return sock;
+  if (diag.socketRemoteAddress) return diag.socketRemoteAddress;
   return 'unknown';
 }
 

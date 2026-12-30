@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cookieParser from 'cookie-parser';
@@ -11,6 +12,11 @@ import {
   checkDemoToggleRate,
 } from './lib/demoGuard.js';
 import { getClientIp, trustProxyHops } from './lib/clientIp.js';
+import {
+  drainPreviewIdentityLog,
+  isPreviewIdentityLogEnabled,
+  recordExtractIdentity,
+} from './lib/previewIdentityLog.js';
 import { isHttpError, ServiceUnavailableError } from './lib/serviceErrors.js';
 import { validateDropFields, validateStoreCreate, validateStorePatch } from './lib/validateInput.js';
 import { toPublicFeed } from './lib/feed.js';
@@ -47,6 +53,31 @@ export function createApp() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'shelfdrop', version: '0.1.0-alpha' });
+  });
+
+  app.get('/api/_preview/identity-log', (req, res) => {
+    if (!isPreviewIdentityLogEnabled()) {
+      res.status(404).json({ error: 'not found', code: 'not_found' });
+      return;
+    }
+    const secret = process.env.SHELFDROP_RATE_LIMIT_SECRET ?? '';
+    const raw = req.headers.authorization ?? '';
+    const token = raw.startsWith('Bearer ') ? raw.slice(7) : '';
+    if (!secret || token.length !== secret.length) {
+      res.status(401).json({ error: 'unauthorized', code: 'unauthorized' });
+      return;
+    }
+    let ok = false;
+    try {
+      ok = timingSafeEqual(Buffer.from(token), Buffer.from(secret));
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      res.status(401).json({ error: 'unauthorized', code: 'unauthorized' });
+      return;
+    }
+    res.json({ entries: drainPreviewIdentityLog() });
   });
 
   app.use(async (_req, _res, next) => {
@@ -429,7 +460,9 @@ export function createApp() {
 
   app.post('/api/extract', upload.single('photo'), async (req, res) => {
     try {
-      await checkExtractRateLimit(getClientIp(req));
+      const clientIp = getClientIp(req);
+      recordExtractIdentity(req, clientIp);
+      await checkExtractRateLimit(clientIp);
       const file = req.file;
       if (!file) {
         res.status(400).json({ error: 'photo file required', code: 'missing_file' });

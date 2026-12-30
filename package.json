@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n api,web -c amber,cyan \"tsx watch server/index.ts\" \"vite\"",
-    "build": "tsc -p tsconfig.server.json && vite build && npx @aws-amplifygen3/adapter-nodejs build",
+    "build": "npm run bundle:aws-ip-ranges && tsc -p tsconfig.server.json && vite build && npx @aws-amplifygen3/adapter-nodejs build",
     "build:web": "vite build",
-    "build:server": "tsc -p tsconfig.server.json",
+    "build:server": "npm run bundle:aws-ip-ranges && tsc -p tsconfig.server.json",
+    "bundle:aws-ip-ranges": "node scripts/bundle-aws-ip-ranges.mjs",
     "preview": "vite preview",
     "start": "node dist-server/index.js",
-    "test": "vitest run",
+    "test": "npm run bundle:aws-ip-ranges && vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit"
   },
