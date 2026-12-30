@@ -5,7 +5,8 @@ import { PriceField } from '../components/PriceField';
 import { SnapToDrop } from '../components/SnapToDrop';
 import { StatusBadge } from '../components/StatusBadge';
 import { api } from '../lib/api';
-import { formatPrice } from '../lib/format';
+import { EMPTY_DROP_DRAFT, type DropDraft } from '../lib/dropDraft';
+import { formatShelfPrice } from '../lib/format';
 import { downloadCanvas, renderSocialCard } from '../lib/socialCards';
 import type { Drop, DropStatus, Store } from '../types';
 
@@ -17,14 +18,7 @@ export function ShelfPage() {
   const [drops, setDrops] = useState<Drop[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [manageMode, setManageMode] = useState(true);
-  const [draft, setDraft] = useState({
-    bottleName: '',
-    distillery: '',
-    style: 'Bourbon',
-    proof: '',
-    ageStatement: 'NAS',
-    priceCents: 4999,
-  });
+  const [draft, setDraft] = useState<DropDraft>({ ...EMPTY_DROP_DRAFT });
 
   const load = useCallback(async () => {
     try {
@@ -51,14 +45,7 @@ export function ShelfPage() {
   async function publishDemoDrop() {
     if (!store || !draft.bottleName) return;
     await api.createDrop(store.id, draft);
-    setDraft({
-      bottleName: '',
-      distillery: '',
-      style: 'Bourbon',
-      proof: '',
-      ageStatement: 'NAS',
-      priceCents: 4999,
-    });
+    setDraft({ ...EMPTY_DROP_DRAFT });
     void load();
   }
 
@@ -149,7 +136,7 @@ export function ShelfPage() {
 
       {store.isDemo && manageMode && (
         <div className="container" style={{ marginTop: '1rem', display: 'grid', gap: '1rem' }}>
-          <SnapToDrop onDraft={(d) => setDraft({ ...d, priceCents: d.priceCents })} />
+          <SnapToDrop onDraft={(d) => setDraft(d)} />
           <div className="card">
             <h3>Demo: publish extracted drop</h3>
             <div className="grid-2">
@@ -209,7 +196,9 @@ function CardList({
                 </p>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <p style={{ margin: '0 0 0.35rem', fontSize: '1.35rem', fontWeight: 700 }}>{formatPrice(drop.priceCents)}</p>
+                <p style={{ margin: '0 0 0.35rem', fontSize: '1.35rem', fontWeight: 700 }}>
+                  {formatShelfPrice(drop.priceCents)}
+                </p>
                 <StatusBadge status={drop.status} />
               </div>
             </div>

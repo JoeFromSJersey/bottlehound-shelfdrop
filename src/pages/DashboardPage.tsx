@@ -5,26 +5,9 @@ import { SnapToDrop } from '../components/SnapToDrop';
 import { StatusBadge } from '../components/StatusBadge';
 import { api } from '../lib/api';
 import * as sessionAuth from '../lib/sessionAuth';
-import { formatPrice, shelfUrl } from '../lib/format';
+import { EMPTY_DROP_DRAFT, type DropDraft } from '../lib/dropDraft';
+import { formatShelfPrice, shelfUrl } from '../lib/format';
 import type { Drop, DropStatus, Store } from '../types';
-
-type Draft = {
-  bottleName: string;
-  distillery: string;
-  style: string;
-  proof: string;
-  ageStatement: string;
-  priceCents: number;
-};
-
-const emptyDraft: Draft = {
-  bottleName: '',
-  distillery: '',
-  style: 'Bourbon',
-  proof: '',
-  ageStatement: 'NAS',
-  priceCents: 4999,
-};
 
 export function DashboardPage() {
   const [email, setEmail] = useState('');
@@ -33,7 +16,7 @@ export function DashboardPage() {
   const [stores, setStores] = useState<Store[]>([]);
   const [activeStore, setActiveStore] = useState<Store | null>(null);
   const [drops, setDrops] = useState<Drop[]>([]);
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [draft, setDraft] = useState<DropDraft>({ ...EMPTY_DROP_DRAFT });
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -99,7 +82,7 @@ export function DashboardPage() {
     if (!activeStore) return;
     const { drop } = await api.createDrop(activeStore.id, draft);
     setDrops((prev) => [...prev, drop]);
-    setDraft(emptyDraft);
+    setDraft({ ...EMPTY_DROP_DRAFT });
     setMessage('Drop published');
   }
 
@@ -230,7 +213,7 @@ export function DashboardPage() {
           {activeStore && (
             <div className="grid-2" style={{ alignItems: 'start' }}>
               <div style={{ display: 'grid', gap: '1rem' }}>
-                <SnapToDrop onDraft={(d) => setDraft({ ...d, priceCents: d.priceCents })} />
+                <SnapToDrop onDraft={(d) => setDraft(d)} />
                 <form className="card" onSubmit={(e) => void publishDrop(e)}>
                   <h3>Publish drop</h3>
                   <div className="field">
@@ -307,7 +290,7 @@ export function DashboardPage() {
                         }}
                       >
                         <span>
-                          {drop.bottleName} · {formatPrice(drop.priceCents)}{' '}
+                          {drop.bottleName} · {formatShelfPrice(drop.priceCents)}{' '}
                           <StatusBadge status={drop.status} />
                         </span>
                         <button type="button" className="btn btn-ghost" onClick={() => void cycleStatus(drop)}>

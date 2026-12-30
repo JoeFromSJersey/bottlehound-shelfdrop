@@ -64,6 +64,15 @@ function balancedWrap(ctx: CanvasRenderingContext2D, text: string, max: number):
   return best;
 }
 
+/** Split extra vertical space across gaps (weights sum to 1). */
+export function distributeVerticalGaps(
+  extraSpace: number,
+  weights: number[],
+): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0);
+  return weights.map((w) => (extraSpace * w) / sum);
+}
+
 export async function paintCounterPoster(
   ctx: CanvasRenderingContext2D,
   store: Store,
@@ -81,33 +90,29 @@ export async function paintCounterPoster(
   const logoSize = 148;
   const headlineSize = 28;
   const maxTitleWidth = w - 72;
+  const qrBorderPad = 16;
+  const qrFrame = qrSize + qrBorderPad * 2;
 
   const title = layoutStoreTitle(ctx, store.name, maxTitleWidth);
   const headlineText = posterHeadline();
-  const headlineGap = 44;
-  const qrGap = 36;
-  const logoGap = 28;
-  const brandGap = 28;
-  const urlGap = 22;
-  const footerGap = 40;
+  const brandLineH = 22;
+  const urlLineH = 20;
+  const brandBlockH = brandLineH + 28 + urlLineH;
 
-  const contentHeight =
-    title.blockHeight +
-    headlineGap +
-    headlineSize +
-    qrGap +
-    qrSize +
-    32 +
-    logoGap +
-    logoSize +
-    brandGap +
-    24 +
-    urlGap +
-    20 +
-    footerGap +
-    18;
+  const topMargin = 64;
+  const footerTextY = h - 48;
+  const footerReserve = h - footerTextY + 20;
 
-  let y = Math.max(64, (h - contentHeight) / 2);
+  const blockHeights = [title.blockHeight, headlineSize, qrFrame, logoSize, brandBlockH];
+  const blockSum = blockHeights.reduce((a, b) => a + b, 0);
+  const gapWeights = [1, 1.35, 1.55, 1.25, 1.05];
+  const minGap = 24;
+  const minGapsTotal = minGap * gapWeights.length;
+  const available = h - topMargin - footerReserve - blockSum;
+  const extra = Math.max(0, available - minGapsTotal);
+  const gaps = distributeVerticalGaps(extra, gapWeights).map((g) => g + minGap);
+
+  let y = topMargin;
 
   ctx.fillStyle = '#11100E';
   ctx.textAlign = 'center';
@@ -116,33 +121,38 @@ export async function paintCounterPoster(
     ctx.fillText(line, w / 2, y + title.fontSize);
     y += title.fontSize * 1.18;
   }
+  const titleEnd = y;
+  y = titleEnd + gaps[0];
 
-  y += headlineGap - title.fontSize * 0.18;
   ctx.font = `600 ${headlineSize}px "DM Sans", system-ui, sans-serif`;
   ctx.fillStyle = '#3a3228';
-  ctx.fillText(headlineText, w / 2, y);
+  ctx.fillText(headlineText, w / 2, y + headlineSize * 0.85);
+  y += headlineSize + gaps[1];
 
   const qrX = (w - qrSize) / 2;
-  const qrY = y + qrGap;
+  const qrY = y + qrBorderPad;
   const border = 6;
   ctx.strokeStyle = '#11100E';
   ctx.lineWidth = border;
-  ctx.strokeRect(qrX - 16, qrY - 16, qrSize + 32, qrSize + 32);
+  ctx.strokeRect(qrX - qrBorderPad, y, qrFrame, qrFrame);
   ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+  y += qrFrame + gaps[2];
 
-  const logoY = qrY + qrSize + logoGap;
-  ctx.drawImage(bearLogo, w / 2 - logoSize / 2, logoY, logoSize, logoSize);
+  ctx.drawImage(bearLogo, w / 2 - logoSize / 2, y, logoSize, logoSize);
+  y += logoSize + gaps[3];
 
   ctx.font = '600 22px "DM Sans", system-ui, sans-serif';
   ctx.fillStyle = '#11100E';
-  ctx.fillText('Powered by Bottle Hound', w / 2, logoY + logoSize + brandGap);
+  ctx.fillText('Powered by Bottle Hound', w / 2, y + brandLineH);
 
   const shortUrl = shortShelfHostname(shelfPageUrl);
   ctx.font = '500 20px "DM Sans", system-ui, sans-serif';
   ctx.fillStyle = '#555';
-  ctx.fillText(shortUrl, w / 2, logoY + logoSize + brandGap + urlGap + 16);
+  ctx.fillText(shortUrl, w / 2, y + brandLineH + 28 + urlLineH * 0.75);
+
+  y += brandBlockH + gaps[4];
 
   ctx.font = '400 16px "DM Sans", system-ui, sans-serif';
   ctx.fillStyle = '#777';
-  ctx.fillText('21+ · Please drink responsibly · In-store information only', w / 2, h - 48);
+  ctx.fillText('21+ · Please drink responsibly · In-store information only', w / 2, footerTextY);
 }

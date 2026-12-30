@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { api } from '../lib/api';
-import type { ExtractedBottle } from '../types';
+import { draftFromExtraction, type DropDraft } from '../lib/dropDraft';
 
 const SAMPLE_PHOTOS = [
   {
@@ -20,7 +20,7 @@ const SAMPLE_PHOTOS = [
 ] as const;
 
 interface Props {
-  onDraft: (draft: ExtractedBottle & { priceCents: number }) => void;
+  onDraft: (draft: DropDraft) => void;
 }
 
 export function SnapToDrop({ onDraft }: Props) {
@@ -38,10 +38,7 @@ export function SnapToDrop({ onDraft }: Props) {
     try {
       const { data, source: src } = await api.extractPhoto(file);
       setSource(src);
-      onDraft({
-        ...data,
-        priceCents: data.priceCents ?? 4999,
-      });
+      onDraft(draftFromExtraction(data));
     } catch (e) {
       setSource(null);
       setError(e instanceof Error ? e.message : 'Extraction failed');

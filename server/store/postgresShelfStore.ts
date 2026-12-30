@@ -33,7 +33,7 @@ type RowDrop = {
   style: string;
   proof: string;
   age_statement: string;
-  price_cents: number;
+  price_cents: number | null;
   status: DropStatus;
   created_at: string;
   updated_at: string;

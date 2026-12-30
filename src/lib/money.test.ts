@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { centsToDollarField, dollarsToCents, formatPrice } from './money';
+import { centsToDollarField, dollarsToCents, formatPrice, formatShelfPrice } from './money';
 
 describe('money', () => {
   it('parses dollar strings to cents without float error', () => {
@@ -23,5 +23,11 @@ describe('money', () => {
 
   it('formats currency for display', () => {
     expect(formatPrice(6499)).toBe('$64.99');
+  });
+
+  it('shows empty field and in-store label without $0.00', () => {
+    expect(centsToDollarField(null)).toBe('');
+    expect(formatShelfPrice(null)).toBe('Price in store');
+    expect(formatShelfPrice(0)).toBe('Price in store');
   });
 });

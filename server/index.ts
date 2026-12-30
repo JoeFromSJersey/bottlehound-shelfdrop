@@ -5,6 +5,7 @@ import multer from 'multer';
 import { extractBottleFromImage, ExtractError } from './lib/extractor.js';
 import { assertExtractUpload, checkExtractRateLimit } from './lib/extractGuard.js';
 import { assertDemoPublishFields, checkDemoPublishRate } from './lib/demoGuard.js';
+import { normalizePublishPriceCents } from './lib/publishPrice.js';
 import { toPublicFeed } from './lib/feed.js';
 import { generateWebhookSecret } from './lib/webhook.js';
 import { dispatchWebhook } from './lib/webhookDelivery.js';
@@ -286,7 +287,7 @@ export function createApp() {
         style?: string;
         proof?: string;
         ageStatement?: string;
-        priceCents?: number;
+        priceCents?: number | null;
         status?: DropStatus;
       };
       if (store.isDemo) {
@@ -301,10 +302,10 @@ export function createApp() {
         {
           bottleName: body.bottleName!,
           distillery: body.distillery ?? '',
-          style: body.style ?? 'Spirits',
-          proof: body.proof ?? '',
-          ageStatement: body.ageStatement ?? 'NAS',
-          priceCents: body.priceCents ?? 0,
+          style: body.style?.trim() ?? '',
+          proof: body.proof?.trim() ?? '',
+          ageStatement: body.ageStatement?.trim() ?? '',
+          priceCents: normalizePublishPriceCents(body.priceCents),
         },
         body.status ?? 'in_stock',
       );

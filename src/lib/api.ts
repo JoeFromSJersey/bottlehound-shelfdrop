@@ -1,3 +1,4 @@
+import type { DropDraft } from './dropDraft';
 import type { Drop, DropStatus, ExtractedBottle, Store } from '../types';
 import { authHeaders } from './sessionAuth';
 
@@ -50,7 +51,7 @@ export const api = {
       }),
     ),
 
-  createDrop: async (storeId: string, body: Record<string, unknown>) =>
+  createDrop: async (storeId: string, body: DropDraft) =>
     json<{ drop: Drop }>(
       await ownerFetch(`/me/stores/${storeId}/drops`, {
         method: 'POST',

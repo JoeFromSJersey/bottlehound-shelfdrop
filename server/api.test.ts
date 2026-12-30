@@ -54,6 +54,21 @@ describe('public API', () => {
     expect(res.body.data.bottleName).toBeTruthy();
   });
 
+  it('demo publish stores null price when none submitted', async () => {
+    const list = await request(app).get(`/api/stores/${DEMO_SLUG}`);
+    const storeId = list.body.store.id;
+    const res = await request(app).post(`/api/me/stores/${storeId}/drops`).send({
+      bottleName: 'No Tag Shelf Bottle',
+      distillery: 'Fictional',
+      style: 'Rye',
+      proof: '90',
+      ageStatement: 'NAS',
+      priceCents: null,
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.drop.priceCents).toBeNull();
+  });
+
   it('demo store allows status toggle without auth', async () => {
     const list = await request(app).get(`/api/stores/${DEMO_SLUG}`);
     const dropId = list.body.drops[0].id;

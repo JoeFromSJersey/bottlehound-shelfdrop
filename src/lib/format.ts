@@ -1,6 +1,12 @@
 import type { DropStatus } from '../types';
 
-export { formatPrice, centsToDollarField, dollarsToCents } from './money';
+export {
+  formatPrice,
+  formatShelfPrice,
+  centsToDollarField,
+  dollarsToCents,
+  PRICE_IN_STORE_LABEL,
+} from './money';
 
 export function statusLabel(status: DropStatus): string {
   switch (status) {
