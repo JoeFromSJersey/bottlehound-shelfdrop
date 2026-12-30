@@ -98,10 +98,11 @@ Hackathon evidence notes: [`docs/agent-toolkit-evidence.md`](docs/agent-toolkit-
 | `AMPLIFY_BACKEND_PUBLISHABLE_KEY` | Set by Amplify | Browser Data API client |
 | `PUBLIC_SHELF_BASE_URL` | Server | Canonical shelf URL for QR/cards |
 | `VITE_PUBLIC_SHELF_BASE_URL` | Build-time | Same for client-generated assets |
-| `SHELFDROP_EXTRACT_DAILY_CAP` | Server | Global daily photo-read cap (default 500) |
-| `SHELFDROP_EXTRACT_PER_MINUTE` | Server | Per-IP minute cap (default 12) |
+| `SHELFDROP_EXTRACT_DAILY_CAP` | Server | Shared app daily photo-read cap (default 500) |
+| `SHELFDROP_EXTRACT_VISITOR_DAILY_CAP` | Server | Per-visitor daily photo-read cap (default 60; checked before shared cap) |
+| `SHELFDROP_EXTRACT_PER_MINUTE` | Server | Per-visitor minute cap (default 12) |
 | `SHELFDROP_TRUST_PROXY_HOPS` / `TRUST_PROXY_HOPS` | Server | Amplify hosting viewer IP from `X-Forwarded-For` (default **4** on deploy) |
-| `SHELFDROP_RATE_LIMIT_SECRET` | Server secret | HMAC key for hashed IP buckets |
+| `SHELFDROP_RATE_LIMIT_SECRET` | Server secret | **Required in production/preview deploy.** HMAC key for rate-limit identity hashing (never the publishable key) |
 | `SHELFDROP_ALLOW_MOCK_EXTRACTOR` | Local only | Deterministic mock extract (never in deploy) |
 | `SHELFDROP_FILE_STORE` | Local | `1` to persist memory store JSON under `./data` |
 | `PORT` / `HOST` | Local API | Default `3001` / `127.0.0.1` |

@@ -116,9 +116,11 @@ export function CostPage() {
           small JSON object (output tokens). At indie volumes, each read is typically <strong>well under $0.01</strong>.
         </p>
         <p style={{ color: 'var(--text-muted)' }}>
-          Abuse protection: <code>/api/extract</code> uses shared Postgres rate counters (per-IP hashed), a default{' '}
-          <strong>500 reads/day</strong> global cap (<code>SHELFDROP_EXTRACT_DAILY_CAP</code>), and refuses reads if the
-          limiter database is unreachable. File size and type limits still apply.
+          Abuse protection: <code>/api/extract</code> uses Postgres rate counters with hashed viewer identity:{' '}
+          <strong>12 reads/minute</strong> per visitor, <strong>60 reads/day</strong> per visitor (
+          <code>SHELFDROP_EXTRACT_VISITOR_DAILY_CAP</code>), then a shared <strong>500 reads/day</strong> app cap (
+          <code>SHELFDROP_EXTRACT_DAILY_CAP</code>). A visitor refused by their own daily cap does not consume the shared
+          pool. Refusals are clear if the limiter database is unreachable. File size and type limits still apply.
         </p>
       </section>
 

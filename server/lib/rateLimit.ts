@@ -15,6 +15,7 @@ function envInt(name: string, fallback: number): number {
 
 export const RATE_CONFIG = {
   extractPerMinute: () => envInt('SHELFDROP_EXTRACT_PER_MINUTE', 12),
+  extractVisitorDailyCap: () => envInt('SHELFDROP_EXTRACT_VISITOR_DAILY_CAP', 60),
   extractDailyCap: () => envInt('SHELFDROP_EXTRACT_DAILY_CAP', 500),
   demoPublishPerHour: () => envInt('SHELFDROP_DEMO_PUBLISH_PER_HOUR', 20),
   demoTogglePerMinute: () => envInt('SHELFDROP_DEMO_TOGGLE_PER_MINUTE', 60),
@@ -22,11 +23,12 @@ export const RATE_CONFIG = {
 };
 
 function rateLimitSecret(): string {
-  return (
-    process.env.SHELFDROP_RATE_LIMIT_SECRET ||
-    process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY ||
-    'shelfdrop-local-rate-limit'
-  );
+  const explicit = process.env.SHELFDROP_RATE_LIMIT_SECRET;
+  if (explicit) return explicit;
+  if (isDeployedRuntime()) {
+    console.error('[rate-limit] SHELFDROP_RATE_LIMIT_SECRET is not set on deployed host');
+  }
+  return process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY || 'shelfdrop-local-rate-limit';
 }
 
 function hashIp(ip: string): string {
@@ -43,20 +45,23 @@ function windowKey(windowMs: number, now = Date.now()): string {
   return String(slot);
 }
 
-function memoryBump(key: string, windowMs: number, max: number, message: string, code: string): void {
+function calendarDayKey(now = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+function memoryTryBump(key: string, windowMs: number, max: number): number {
   const now = Date.now();
   let b = memoryBuckets.get(key);
   if (!b || now >= b.resetAt) {
     b = { count: 0, resetAt: now + windowMs };
     memoryBuckets.set(key, b);
   }
+  if (b.count >= max) return -1;
   b.count += 1;
-  if (b.count > max) {
-    throw Object.assign(new Error(message), { status: 429, code });
-  }
+  return b.count;
 }
 
-async function postgresBump(
+async function postgresTryBump(
   scope: string,
   bucketId: string,
   windowMs: number,
@@ -67,19 +72,20 @@ async function postgresBump(
   unavailableMessage: string,
 ): Promise<void> {
   const now = Date.now();
-  const wKey = windowKey(windowMs, now);
+  const wKey = windowMs >= 86_400_000 ? calendarDayKey(new Date(now)) : windowKey(windowMs, now);
   const expiresAt = new Date(now + windowMs + 60_000).toISOString();
   try {
     const admin = createClientFromEnv({ awsCredentialsProvider: fromNodeProviderChain() });
-    const { data, error } = await admin.rpc('shelfdrop_rate_limit_bump', {
+    const { data, error } = await admin.rpc('shelfdrop_rate_limit_try_bump', {
       p_scope: scope,
       p_bucket_id: bucketId,
       p_window_key: wKey,
       p_expires_at: expiresAt,
+      p_max: max,
     });
     if (error) throw new Error(error.message);
     const count = typeof data === 'number' ? data : Number(data);
-    if (count > max) {
+    if (count === -1 || count > max) {
       throw Object.assign(new Error(message), { status: 429, code });
     }
   } catch (err) {
@@ -90,7 +96,10 @@ async function postgresBump(
         code: 'rate_limit_unavailable',
       });
     }
-    memoryBump(`${scope}:${bucketId}:${wKey}`, windowMs, max, message, code);
+    const memCount = memoryTryBump(`${scope}:${bucketId}:${wKey}`, windowMs, max);
+    if (memCount === -1) {
+      throw Object.assign(new Error(message), { status: 429, code });
+    }
   }
 }
 
@@ -101,7 +110,7 @@ function isHttpish(err: unknown, status: number): boolean {
   );
 }
 
-async function bump(
+async function tryBump(
   scope: string,
   bucketId: string,
   windowMs: number,
@@ -111,7 +120,7 @@ async function bump(
   opts: { failClosed?: boolean; usePostgres: boolean; unavailableMessage: string },
 ): Promise<void> {
   if (opts.usePostgres && process.env.AMPLIFY_BACKEND_URL) {
-    await postgresBump(
+    await postgresTryBump(
       scope,
       bucketId,
       windowMs,
@@ -123,13 +132,18 @@ async function bump(
     );
     return;
   }
-  memoryBump(`${scope}:${bucketId}:${windowKey(windowMs)}`, windowMs, max, message, code);
+  const wKey = windowMs >= 86_400_000 ? calendarDayKey() : windowKey(windowMs);
+  const memCount = memoryTryBump(`${scope}:${bucketId}:${wKey}`, windowMs, max);
+  if (memCount === -1) {
+    throw Object.assign(new Error(message), { status: 429, code });
+  }
 }
 
 export async function checkExtractRateLimits(clientIp: string): Promise<void> {
   const ipHash = hashIp(clientIp);
   const usePg = Boolean(process.env.AMPLIFY_BACKEND_URL);
-  await bump(
+  const day = calendarDayKey();
+  await tryBump(
     'extract',
     ipHash,
     60_000,
@@ -142,9 +156,22 @@ export async function checkExtractRateLimits(clientIp: string): Promise<void> {
       unavailableMessage: 'Rate limiting is temporarily unavailable. Photo reads are paused.',
     },
   );
-  await bump(
+  await tryBump(
+    'extract_visitor_daily',
+    ipHash,
+    86_400_000,
+    RATE_CONFIG.extractVisitorDailyCap(),
+    'You have reached today’s photo-read limit for this device. Enter bottle details by hand or try again tomorrow.',
+    'visitor_daily_cap',
+    {
+      failClosed: true,
+      usePostgres: usePg,
+      unavailableMessage: 'Rate limiting is temporarily unavailable. Photo reads are paused.',
+    },
+  );
+  await tryBump(
     'extract_daily',
-    `global:${new Date().toISOString().slice(0, 10)}`,
+    `global:${day}`,
     86_400_000,
     RATE_CONFIG.extractDailyCap(),
     'Daily photo-read limit reached for this app. Try again tomorrow or enter details by hand.',
@@ -160,7 +187,7 @@ export async function checkExtractRateLimits(clientIp: string): Promise<void> {
 export async function checkDemoPublishRate(clientIp: string): Promise<void> {
   const ipHash = hashIp(clientIp);
   const usePg = Boolean(process.env.AMPLIFY_BACKEND_URL);
-  await bump(
+  await tryBump(
     'demo_publish',
     ipHash,
     3_600_000,
@@ -177,7 +204,7 @@ export async function checkDemoPublishRate(clientIp: string): Promise<void> {
 export async function checkDemoToggleRate(clientIp: string): Promise<void> {
   const ipHash = hashIp(clientIp);
   const usePg = Boolean(process.env.AMPLIFY_BACKEND_URL);
-  await bump(
+  await tryBump(
     'demo_toggle',
     ipHash,
     60_000,
@@ -194,7 +221,7 @@ export async function checkDemoToggleRate(clientIp: string): Promise<void> {
 export async function checkDemoResetRate(clientIp: string): Promise<void> {
   const ipHash = hashIp(clientIp);
   const usePg = Boolean(process.env.AMPLIFY_BACKEND_URL);
-  await bump(
+  await tryBump(
     'demo_reset',
     ipHash,
     3_600_000,
@@ -211,4 +238,11 @@ export async function checkDemoResetRate(clientIp: string): Promise<void> {
 /** Test helper */
 export function _resetMemoryRateLimitsForTests(): void {
   memoryBuckets.clear();
+}
+
+/** Test helper: read memory bucket count */
+export function _memoryBucketCount(scope: string, bucketId: string, windowMs: number): number {
+  const wKey = windowMs >= 86_400_000 ? calendarDayKey() : windowKey(windowMs);
+  const b = memoryBuckets.get(`${scope}:${bucketId}:${wKey}`);
+  return b?.count ?? 0;
 }
