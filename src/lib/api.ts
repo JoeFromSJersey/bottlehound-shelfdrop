@@ -69,6 +69,22 @@ export const api = {
       }),
     ),
 
+  updateDrop: async (dropId: string, body: DropDraft & { status?: DropStatus }) =>
+    json<{ drop: Drop }>(
+      await ownerFetch(`/me/drops/${dropId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    ),
+
+  deleteDrop: async (dropId: string) =>
+    json<{ ok: boolean }>(
+      await ownerFetch(`/me/drops/${dropId}`, {
+        method: 'DELETE',
+      }),
+    ),
+
   extractPhoto: async (file: File) => {
     const fd = new FormData();
     fd.append('photo', file);

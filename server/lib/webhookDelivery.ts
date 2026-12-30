@@ -3,12 +3,16 @@ import type { Drop, Store } from '../types.js';
 import { signWebhookPayload } from './webhook.js';
 import { assertSafeWebhookUrl } from './webhookUrl.js';
 
-export type WebhookEvent = 'drop.published' | 'drop.status_changed';
+export type WebhookEvent =
+  | 'drop.published'
+  | 'drop.status_changed'
+  | 'drop.updated'
+  | 'drop.deleted';
 
 export async function dispatchWebhook(
   store: Store,
   event: WebhookEvent,
-  drop: Drop,
+  drop: Drop | { id: string; bottleName?: string; status?: Drop['status']; priceCents?: number | null; updatedAt?: string },
 ): Promise<void> {
   if (!store.webhookUrl) return;
   await assertSafeWebhookUrl(store.webhookUrl);
@@ -18,10 +22,10 @@ export async function dispatchWebhook(
     store: { slug: store.slug, name: store.name },
     drop: {
       id: drop.id,
-      bottleName: drop.bottleName,
-      status: drop.status,
-      priceCents: drop.priceCents,
-      updatedAt: drop.updatedAt,
+      bottleName: 'bottleName' in drop ? drop.bottleName : undefined,
+      status: 'status' in drop ? drop.status : undefined,
+      priceCents: 'priceCents' in drop ? drop.priceCents : undefined,
+      updatedAt: 'updatedAt' in drop ? drop.updatedAt : undefined,
     },
     sentAt: new Date().toISOString(),
   };

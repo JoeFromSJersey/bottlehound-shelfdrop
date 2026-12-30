@@ -1,0 +1,30 @@
+{
+  "description": "Chains captured from preview extract logs (Dec 30 2026). viewer = leftmost public hop (Amplify/CloudFront prepends TCP source).",
+  "cases": [
+    {
+      "name": "preview-agent-nat-all-aws-tail",
+      "chains": [
+        "3.41.214.98, 15.158.41.82, 10.2.74.61, 52.3.8.126",
+        "3.41.214.103, 15.158.41.82, 10.0.97.157, 52.3.8.126"
+      ],
+      "expectedViewerFromWalk": null,
+      "note": "All hops classify as AWS/private; identity falls through to CloudFront-Viewer-Address (varies per NAT)."
+    },
+    {
+      "name": "residential-viewer-leftmost",
+      "chains": [
+        "198.51.100.44, 15.158.41.82, 10.2.74.61, 52.3.8.126",
+        "198.51.100.44, 15.158.41.73, 10.2.114.0, 52.3.8.126"
+      ],
+      "expectedViewer": "198.51.100.44"
+    },
+    {
+      "name": "forged-prefix-varying-same-viewer",
+      "chains": [
+        "1.1.1.1, 198.51.100.44, 13.32.0.5, 10.0.0.1",
+        "9.9.9.9, 8.8.8.8, 198.51.100.44, 13.32.0.5, 10.0.0.1"
+      ],
+      "expectedViewer": "198.51.100.44"
+    }
+  ]
+}

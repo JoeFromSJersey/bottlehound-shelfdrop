@@ -26,4 +26,5 @@ dist-server/
 .idea/
 
 # Test
-coverage/
+coverage/server/lib/awsIpRanges.bundle.ts
+server/lib/awsIpRanges.bundle.ts

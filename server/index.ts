@@ -4,8 +4,15 @@ import cookieParser from 'cookie-parser';
 import multer from 'multer';
 import { extractBottleFromImage, ExtractError } from './lib/extractor.js';
 import { assertExtractUpload, checkExtractRateLimit } from './lib/extractGuard.js';
-import { assertDemoPublishFields, checkDemoPublishRate } from './lib/demoGuard.js';
-import { normalizePublishPriceCents } from './lib/publishPrice.js';
+import {
+  assertDemoPublishFields,
+  checkDemoPublishRate,
+  checkDemoResetRate,
+  checkDemoToggleRate,
+} from './lib/demoGuard.js';
+import { getClientIp, trustProxyHops } from './lib/clientIp.js';
+import { isHttpError, ServiceUnavailableError } from './lib/serviceErrors.js';
+import { validateDropFields, validateStoreCreate, validateStorePatch } from './lib/validateInput.js';
 import { toPublicFeed } from './lib/feed.js';
 import { generateWebhookSecret } from './lib/webhook.js';
 import { dispatchWebhook } from './lib/webhookDelivery.js';
@@ -13,6 +20,7 @@ import {
   canChangeDropStatus,
   canCreateDrop,
   canEditStoreSettings,
+  canManagePrivateStoreDrops,
 } from './lib/ownership.js';
 import { resolveAuthUser } from './lib/authSession.js';
 import { toOwnerStore, toPublicDrop, toPublicStore } from './lib/publicFields.js';
@@ -33,9 +41,13 @@ async function shelf(): Promise<ShelfStore> {
 
 export function createApp() {
   const app = express();
-  app.set('trust proxy', 4);
+  app.set('trust proxy', trustProxyHops());
   app.use(cookieParser());
   app.use(express.json({ limit: '1mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, service: 'shelfdrop', version: '0.1.0-alpha' });
+  });
 
   app.use(async (_req, _res, next) => {
     try {
@@ -44,10 +56,6 @@ export function createApp() {
     } catch (err) {
       next(err);
     }
-  });
-
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'shelfdrop', version: '0.1.0-alpha' });
   });
 
   app.get('/api/public-config', (_req, res) => {
@@ -119,37 +127,30 @@ export function createApp() {
         res.status(401).json({ error: 'Sign in required' });
         return;
       }
-      const body = req.body as {
-        name?: string;
-        slug?: string;
-        city?: string;
-        state?: string;
-        address?: string;
-        hours?: string;
-        accentColor?: string;
-      };
-      const slug = (body.slug ?? '')
-        .toLowerCase()
-        .replace(/[^a-z0-9-]/g, '-')
-        .replace(/-+/g, '-')
-        .replace(/^-|-$/g, '');
-      if (!body.name || !slug) {
-        res.status(400).json({ error: 'Store name and slug required' });
-        return;
-      }
-      if (await (await shelf()).getStoreBySlug(slug)) {
+      const validated = validateStoreCreate(
+        req.body as {
+          name?: string;
+          slug?: string;
+          city?: string;
+          state?: string;
+          address?: string;
+          hours?: string;
+          accentColor?: string;
+        },
+      );
+      if (await (await shelf()).getStoreBySlug(validated.slug)) {
         res.status(409).json({ error: 'Slug already taken' });
         return;
       }
       const store = await (await shelf()).createStore({
         ownerId: user.id,
-        name: body.name,
-        slug,
-        city: body.city ?? '',
-        state: body.state ?? '',
-        address: body.address ?? '',
-        hours: body.hours ?? '',
-        accentColor: body.accentColor ?? '#D98A2B',
+        name: validated.name,
+        slug: validated.slug,
+        city: validated.city,
+        state: validated.state,
+        address: validated.address,
+        hours: validated.hours,
+        accentColor: validated.accentColor,
         webhookUrl: null,
         webhookSecret: null,
       });
@@ -171,7 +172,16 @@ export function createApp() {
         res.status(403).json({ error: 'Forbidden' });
         return;
       }
-      const patch = req.body as Partial<{
+      const patch = validateStorePatch(
+        req.body as Partial<{
+          name: string;
+          city: string;
+          state: string;
+          address: string;
+          hours: string;
+          accentColor: string;
+        }>,
+      ) as Partial<{
         name: string;
         city: string;
         state: string;
@@ -180,12 +190,13 @@ export function createApp() {
         accentColor: string;
         webhookUrl: string | null;
       }>;
+      const webhookPatch = req.body as { webhookUrl?: string | null };
       let webhookUrl = store.webhookUrl;
-      if (patch.webhookUrl !== undefined) {
-        if (patch.webhookUrl === '' || patch.webhookUrl === null) {
+      if (webhookPatch.webhookUrl !== undefined) {
+        if (webhookPatch.webhookUrl === '' || webhookPatch.webhookUrl === null) {
           webhookUrl = null;
         } else {
-          webhookUrl = await assertSafeWebhookUrl(patch.webhookUrl);
+          webhookUrl = await assertSafeWebhookUrl(webhookPatch.webhookUrl);
         }
       }
       let webhookSecret = store.webhookSecret;
@@ -290,24 +301,23 @@ export function createApp() {
         priceCents?: number | null;
         status?: DropStatus;
       };
+      const clientIp = getClientIp(req);
       if (store.isDemo) {
-        checkDemoPublishRate(req.ip ?? 'unknown');
+        await checkDemoPublishRate(clientIp);
         assertDemoPublishFields(body);
-      } else if (!body.bottleName) {
-        res.status(400).json({ error: 'bottleName required' });
-        return;
       }
+      const fields = validateDropFields(body, { requireName: !store.isDemo });
       const drop = await (await shelf()).createDrop(
         store.id,
         {
-          bottleName: body.bottleName!,
-          distillery: body.distillery ?? '',
-          style: body.style?.trim() ?? '',
-          proof: body.proof?.trim() ?? '',
-          ageStatement: body.ageStatement?.trim() ?? '',
-          priceCents: normalizePublishPriceCents(body.priceCents),
+          bottleName: fields.bottleName,
+          distillery: fields.distillery,
+          style: fields.style,
+          proof: fields.proof,
+          ageStatement: fields.ageStatement,
+          priceCents: fields.priceCents,
         },
-        body.status ?? 'in_stock',
+        fields.status ?? body.status ?? 'in_stock',
       );
       if (!store.isDemo) void dispatchWebhook(store, 'drop.published', drop);
       res.status(201).json({ drop });
@@ -329,6 +339,9 @@ export function createApp() {
         res.status(403).json({ error: 'Forbidden' });
         return;
       }
+      if (store.isDemo) {
+        await checkDemoToggleRate(getClientIp(req));
+      }
       const { status } = req.body as { status?: DropStatus };
       if (!status || !['in_stock', 'low_stock', 'sold_out'].includes(status)) {
         res.status(400).json({ error: 'Invalid status' });
@@ -342,8 +355,71 @@ export function createApp() {
     }
   });
 
-  app.post('/api/demo/reset', async (_req, res, next) => {
+  app.patch('/api/me/drops/:dropId', async (req, res, next) => {
     try {
+      const user = await resolveAuthUser(req);
+      const drop = await (await shelf()).getDrop(req.params.dropId);
+      if (!drop) {
+        res.status(404).json({ error: 'Drop not found' });
+        return;
+      }
+      const store = await (await shelf()).getStoreById(drop.storeId);
+      if (!store || !canManagePrivateStoreDrops(user?.id ?? null, store)) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      const fields = validateDropFields(req.body as Record<string, unknown>, {
+        requireName: true,
+      });
+      const updated = await (await shelf()).updateDrop(drop.id, {
+        bottleName: fields.bottleName,
+        distillery: fields.distillery,
+        style: fields.style,
+        proof: fields.proof,
+        ageStatement: fields.ageStatement,
+        priceCents: fields.priceCents,
+        ...(fields.status ? { status: fields.status } : {}),
+      });
+      if (!updated) {
+        res.status(404).json({ error: 'Drop not found' });
+        return;
+      }
+      void dispatchWebhook(store, 'drop.updated', updated);
+      res.json({ drop: updated });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  app.delete('/api/me/drops/:dropId', async (req, res, next) => {
+    try {
+      const user = await resolveAuthUser(req);
+      const drop = await (await shelf()).getDrop(req.params.dropId);
+      if (!drop) {
+        res.status(404).json({ error: 'Drop not found' });
+        return;
+      }
+      const store = await (await shelf()).getStoreById(drop.storeId);
+      if (!store || !canManagePrivateStoreDrops(user?.id ?? null, store)) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      const snapshot = { ...drop };
+      const removed = await (await shelf()).deleteDrop(drop.id);
+      if (!removed) {
+        res.status(404).json({ error: 'Drop not found' });
+        return;
+      }
+      void dispatchWebhook(store, 'drop.deleted', snapshot);
+      res.json({ ok: true });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  app.post('/api/demo/reset', async (req, res, next) => {
+    try {
+      await checkDemoResetRate(getClientIp(req));
       await (await shelf()).resetDemoDrops();
       res.json({ ok: true, slug: DEMO_SLUG });
     } catch (e) {
@@ -353,7 +429,7 @@ export function createApp() {
 
   app.post('/api/extract', upload.single('photo'), async (req, res) => {
     try {
-      checkExtractRateLimit(req.ip ?? 'unknown');
+      await checkExtractRateLimit(getClientIp(req));
       const file = req.file;
       if (!file) {
         res.status(400).json({ error: 'photo file required', code: 'missing_file' });
@@ -404,6 +480,17 @@ export function createApp() {
       res: express.Response,
       _next: express.NextFunction,
     ) => {
+      if (err instanceof ServiceUnavailableError) {
+        res.status(503).json({ error: err.message, code: err.code });
+        return;
+      }
+      if (isHttpError(err)) {
+        res.status(err.status).json({
+          error: err.message,
+          code: 'code' in err && err.code ? err.code : 'request_error',
+        });
+        return;
+      }
       console.error('[api] unhandled', err);
       res.status(500).json({ error: 'Server error' });
     },

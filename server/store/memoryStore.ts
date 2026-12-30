@@ -9,16 +9,16 @@ import {
   DEMO_STORE_ID,
 } from '../lib/demoSeed.js';
 
-function resolveDataDir(): string {
-  if (process.env.SHELFDROP_DATA_DIR) return process.env.SHELFDROP_DATA_DIR;
-  if (process.env.AWS_LAMBDA_HTTP_ENDPOINT || process.env.AWS_EXECUTION_ENV) {
-    return '/tmp/shelfdrop-data';
+function resolveDataDir(): string | null {
+  if (process.env.SHELFDROP_FILE_STORE === '1') {
+    if (process.env.SHELFDROP_DATA_DIR) return process.env.SHELFDROP_DATA_DIR;
+    return path.join(process.cwd(), 'data');
   }
-  return path.join(process.cwd(), 'data');
+  return null;
 }
 
 const DATA_DIR = resolveDataDir();
-const DATA_FILE = path.join(DATA_DIR, 'shelfdrop-store.json');
+const DATA_FILE = DATA_DIR ? path.join(DATA_DIR, 'shelfdrop-store.json') : null;
 
 interface Persisted {
   stores: Store[];
@@ -37,7 +37,7 @@ function empty(): Persisted {
 
 function load(): Persisted {
   try {
-    if (!existsSync(DATA_FILE)) {
+    if (!DATA_FILE || !existsSync(DATA_FILE)) {
       return empty();
     }
     const raw = readFileSync(DATA_FILE, 'utf8');
@@ -55,11 +55,12 @@ function load(): Persisted {
 }
 
 function save(data: Persisted): void {
+  if (!DATA_FILE || !DATA_DIR) return;
   try {
     mkdirSync(DATA_DIR, { recursive: true });
     writeFileSync(DATA_FILE, JSON.stringify(data, null, 2), 'utf8');
   } catch {
-    // Read-only or ephemeral compute (Amplify): keep state in memory only.
+    // ignore local persist errors
   }
 }
 
@@ -162,6 +163,17 @@ export const memoryStore = {
 
   setDropStatus(id: string, status: DropStatus): Drop | null {
     return memoryStore.updateDrop(id, { status });
+  },
+
+  deleteDrop(id: string): boolean {
+    const idx = state.drops.findIndex((d) => d.id === id);
+    if (idx < 0) return false;
+    const storeId = state.drops[idx].storeId;
+    state.drops.splice(idx, 1);
+    const store = state.stores.find((s) => s.id === storeId);
+    if (store) store.updatedAt = new Date().toISOString();
+    touch();
+    return true;
   },
 
   addWebhookDelivery(entry: Omit<WebhookDelivery, 'id' | 'createdAt'>): WebhookDelivery {

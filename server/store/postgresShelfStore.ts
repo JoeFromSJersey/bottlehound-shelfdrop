@@ -302,6 +302,16 @@ export const postgresShelfStore = {
     return postgresShelfStore.updateDrop(id, { status });
   },
 
+  async deleteDrop(id: string): Promise<boolean> {
+    const existing = await postgresShelfStore.getDrop(id);
+    if (!existing) return false;
+    const { error } = await admin().from('drops').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+    const now = new Date().toISOString();
+    await admin().from('stores').update({ updated_at: now }).eq('id', existing.storeId);
+    return true;
+  },
+
   async addWebhookDelivery(
     entry: Omit<WebhookDelivery, 'id' | 'createdAt'>,
   ): Promise<WebhookDelivery> {

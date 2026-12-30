@@ -21,6 +21,9 @@ export function DashboardPage() {
   const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [editingDropId, setEditingDropId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<DropDraft>({ ...EMPTY_DROP_DRAFT });
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   useEffect(() => {
     void api.me().then((res) => {
@@ -91,6 +94,36 @@ export function DashboardPage() {
     const next = order[(order.indexOf(drop.status) + 1) % order.length];
     const { drop: updated } = await api.setDropStatus(drop.id, next);
     setDrops((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+  }
+
+  function startEdit(drop: Drop) {
+    setEditingDropId(drop.id);
+    setEditDraft({
+      bottleName: drop.bottleName,
+      distillery: drop.distillery,
+      style: drop.style,
+      proof: drop.proof,
+      ageStatement: drop.ageStatement,
+      priceCents: drop.priceCents,
+    });
+    setDeleteConfirmId(null);
+  }
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editingDropId) return;
+    const { drop: updated } = await api.updateDrop(editingDropId, editDraft);
+    setDrops((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    setEditingDropId(null);
+    setMessage('Bottle updated on shelf');
+  }
+
+  async function confirmDelete(dropId: string) {
+    await api.deleteDrop(dropId);
+    setDrops((prev) => prev.filter((d) => d.id !== dropId));
+    setDeleteConfirmId(null);
+    if (editingDropId === dropId) setEditingDropId(null);
+    setMessage('Bottle removed from shelf');
   }
 
   async function saveWebhook() {
@@ -282,20 +315,118 @@ export function DashboardPage() {
                       <li
                         key={drop.id}
                         style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
+                          display: 'grid',
                           gap: '0.5rem',
-                          padding: '0.5rem 0',
+                          padding: '0.75rem 0',
                           borderBottom: '1px solid var(--border)',
                         }}
                       >
-                        <span>
-                          {drop.bottleName} · {formatShelfPrice(drop.priceCents)}{' '}
-                          <StatusBadge status={drop.status} />
-                        </span>
-                        <button type="button" className="btn btn-ghost" onClick={() => void cycleStatus(drop)}>
-                          Toggle
-                        </button>
+                        {editingDropId === drop.id ? (
+                          <form onSubmit={(e) => void saveEdit(e)} className="stack-tight">
+                            <div className="field">
+                              <label>Bottle name</label>
+                              <input
+                                value={editDraft.bottleName}
+                                onChange={(e) => setEditDraft({ ...editDraft, bottleName: e.target.value })}
+                                required
+                              />
+                            </div>
+                            <div className="field">
+                              <label>Distillery</label>
+                              <input
+                                value={editDraft.distillery}
+                                onChange={(e) => setEditDraft({ ...editDraft, distillery: e.target.value })}
+                              />
+                            </div>
+                            <div className="grid-2">
+                              <div className="field">
+                                <label>Style</label>
+                                <input
+                                  value={editDraft.style}
+                                  onChange={(e) => setEditDraft({ ...editDraft, style: e.target.value })}
+                                />
+                              </div>
+                              <div className="field">
+                                <label>Proof</label>
+                                <input
+                                  value={editDraft.proof}
+                                  onChange={(e) => setEditDraft({ ...editDraft, proof: e.target.value })}
+                                />
+                              </div>
+                            </div>
+                            <div className="field">
+                              <label>Age</label>
+                              <input
+                                value={editDraft.ageStatement}
+                                onChange={(e) =>
+                                  setEditDraft({ ...editDraft, ageStatement: e.target.value })
+                                }
+                              />
+                            </div>
+                            <PriceField
+                              id={`edit-price-${drop.id}`}
+                              cents={editDraft.priceCents}
+                              onChangeCents={(priceCents) => setEditDraft({ ...editDraft, priceCents })}
+                            />
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                              <button type="submit" className="btn btn-primary">
+                                Save bottle
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost"
+                                onClick={() => setEditingDropId(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <>
+                            <span>
+                              {drop.bottleName} · {formatShelfPrice(drop.priceCents)}{' '}
+                              <StatusBadge status={drop.status} />
+                            </span>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                              <button type="button" className="btn btn-ghost" onClick={() => void cycleStatus(drop)}>
+                                Toggle stock
+                              </button>
+                              <button type="button" className="btn btn-ghost" onClick={() => startEdit(drop)}>
+                                Edit
+                              </button>
+                              {deleteConfirmId === drop.id ? (
+                                <>
+                                  <span style={{ fontSize: '0.9rem', alignSelf: 'center' }}>Remove this bottle?</span>
+                                  <button
+                                    type="button"
+                                    className="btn btn-primary"
+                                    onClick={() => void confirmDelete(drop.id)}
+                                  >
+                                    Yes, delete
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost"
+                                    onClick={() => setDeleteConfirmId(null)}
+                                  >
+                                    No
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost"
+                                  onClick={() => {
+                                    setDeleteConfirmId(drop.id);
+                                    setEditingDropId(null);
+                                  }}
+                                >
+                                  Delete
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        )}
                       </li>
                     ))}
                   </ul>

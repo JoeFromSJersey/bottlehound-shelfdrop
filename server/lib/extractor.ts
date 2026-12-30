@@ -104,23 +104,6 @@ function imageFormat(mimeType: string): 'jpeg' | 'png' | 'webp' {
   return 'jpeg';
 }
 
-const REAL_BRAND_MARKERS = [
-  'jack daniel',
-  'jim beam',
-  "maker's mark",
-  'makers mark',
-  'crown royal',
-  'buffalo trace',
-  'johnnie walker',
-  'jameson',
-  'fireball',
-];
-
-function likelyTrademarkHallucination(bottle: ExtractedBottle): boolean {
-  const hay = `${bottle.bottleName} ${bottle.distillery}`.toLowerCase();
-  return REAL_BRAND_MARKERS.some((m) => hay.includes(m));
-}
-
 const EXTRACT_PROMPT = `You read in-store whiskey/spirits shelf tag photos.
 If the image shows a whiskey or spirits bottle label or shelf tag, return ONLY valid JSON with keys:
 bottleName, distillery, style, proof (numeric strength only, no the word PROOF), ageStatement, priceCents (integer USD cents when a price is visible, otherwise null).
@@ -198,12 +181,7 @@ export async function extractBottleFromImage(
       parsed = parseJsonFromModelText(text);
     }
     if (parsed?.bottleName) {
-      const data = normalizeExtracted(parsed);
-      if (isDeployedRuntime() && likelyTrademarkHallucination(data)) {
-        console.error('[extract] Rejected likely trademark hallucination:', data.bottleName);
-        return { noBottle: true, source: 'bedrock' };
-      }
-      return { data, source: 'bedrock' };
+      return { data: normalizeExtracted(parsed), source: 'bedrock' };
     }
     if (isDeployedRuntime()) {
       console.error('[extract] Bedrock returned unusable JSON:', text.slice(0, 500));
