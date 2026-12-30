@@ -13,7 +13,10 @@
   },
   "env": {
     "production": {},
-    "preview": {}
+    "preview": {
+      "SHELFDROP_EXTRACT_VISITOR_DAILY_CAP": "20",
+      "SHELFDROP_EXTRACT_PER_MINUTE": "100"
+    }
   },
   "backend": {
     "auth": {
