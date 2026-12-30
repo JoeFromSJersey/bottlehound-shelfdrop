@@ -11,7 +11,7 @@ import {
   checkDemoResetRate,
   checkDemoToggleRate,
 } from './lib/demoGuard.js';
-import { getClientIp, trustProxyHops } from './lib/clientIp.js';
+import { getClientIp, getClientIpDiagnostics, trustProxyHops } from './lib/clientIp.js';
 import {
   drainPreviewIdentityLog,
   isPreviewIdentityLogEnabled,
@@ -51,8 +51,28 @@ export function createApp() {
   app.use(cookieParser());
   app.use(express.json({ limit: '1mb' }));
 
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'shelfdrop', version: '0.1.0-alpha' });
+  app.get('/api/health', (req, res) => {
+    const payload: Record<string, unknown> = {
+      ok: true,
+      service: 'shelfdrop',
+      version: '0.1.0-alpha',
+    };
+    /** Preview measurement only — remove before production merge. */
+    const secret = process.env.SHELFDROP_RATE_LIMIT_SECRET ?? '';
+    const probe = req.headers['x-shelfdrop-diag'];
+    if (secret && typeof probe === 'string' && probe.length === secret.length) {
+      let match = false;
+      try {
+        match = timingSafeEqual(Buffer.from(probe), Buffer.from(secret));
+      } catch {
+        match = false;
+      }
+      if (match) {
+        payload.clientIdentity = getClientIpDiagnostics(req);
+        payload.chosenIp = getClientIp(req);
+      }
+    }
+    res.json(payload);
   });
 
   app.get('/api/_preview/identity-log', (req, res) => {
