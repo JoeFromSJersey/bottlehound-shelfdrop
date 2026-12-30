@@ -11,7 +11,7 @@ export function LandingPage() {
           Live whiskey shelves for independent shops
         </h1>
         <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem', marginBottom: '2rem' }}>
-          ShelfDrop turns aisle photos into a public shelf page, social drop cards, and a counter QR kit —
+          ShelfDrop turns aisle photos into a public shelf page, social drop cards, and a counter QR kit for
           in-store visibility and marketing only. No e-commerce, no checkout, no shipping.
         </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', justifyContent: 'center' }}>
@@ -28,8 +28,8 @@ export function LandingPage() {
         <article className="card">
           <h3>Snap-to-Drop</h3>
           <p style={{ color: 'var(--text-muted)' }}>
-            Upload a bottle or shelf-tag photo. Amazon Bedrock vision (with a local demo fallback) drafts bottle
-            details you can edit and publish in seconds.
+            Upload a bottle or shelf-tag photo. Amazon Bedrock vision on the server drafts bottle details you can
+            edit and publish in seconds.
           </p>
         </article>
         <article className="card">
@@ -42,13 +42,13 @@ export function LandingPage() {
         <article className="card">
           <h3>Instant marketing kit</h3>
           <p style={{ color: 'var(--text-muted)' }}>
-            Download 9:16 story and 1:1 feed PNGs in the browser — zero external design APIs. Includes store URL and 21+ footer.
+            Download 9:16 story and 1:1 feed PNGs in the browser with zero external design APIs. Includes store URL and 21+ footer.
           </p>
         </article>
         <article className="card">
           <h3>Bottle Hound bridge</h3>
           <p style={{ color: 'var(--text-muted)' }}>
-            Read-only <code>/api/stores/:slug/drops.json</code> feed plus optional HMAC-signed webhooks for future ingestion — fully separate from Bottle Hound&apos;s private backend.
+            Read-only <code>/api/stores/:slug/drops.json</code> feed plus optional HMAC-signed webhooks for future ingestion, fully separate from Bottle Hound&apos;s private backend.
           </p>
         </article>
       </section>
@@ -56,7 +56,7 @@ export function LandingPage() {
       <section className="card" style={{ textAlign: 'center' }}>
         <h3>Built for AWS Amplify Gen 3</h3>
         <p style={{ color: 'var(--text-muted)', maxWidth: 560, margin: '0 auto' }}>
-          React + Vite frontend, Node API on Amplify compute, Postgres migrations with row-level security, and Amplify Auth — deployable on the free tier to{' '}
+          React + Vite frontend, Node API on Amplify compute, Postgres migrations with row-level security, and Amplify Auth, deployable on the free tier to{' '}
           <strong>shelfdrop.bottlehoundapp.com</strong>.
         </p>
         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '1rem' }}>

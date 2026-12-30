@@ -8,7 +8,7 @@ export interface Drop {
   style: string;
   proof: string;
   ageStatement: string;
-  priceCents: number;
+  priceCents: number | null;
   status: DropStatus;
   createdAt: string;
   updatedAt: string;
@@ -63,7 +63,7 @@ export interface PublicStoreFeed {
     style: string;
     proof: string;
     ageStatement: string;
-    priceCents: number;
+    priceCents: number | null;
     status: DropStatus;
     updatedAt: string;
   }>;

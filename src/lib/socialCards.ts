@@ -1,5 +1,5 @@
 import type { Drop, Store } from '../types';
-import { formatPrice, shelfUrl, statusLabel } from './format';
+import { formatShelfPrice, shelfUrl, statusLabel } from './format';
 
 export type CardFormat = 'story' | 'square';
 
@@ -48,7 +48,7 @@ function drawCard(
 
   ctx.fillStyle = '#F2B84B';
   ctx.font = '700 72px "DM Sans", sans-serif';
-  ctx.fillText(formatPrice(drop.priceCents), 88, format === 'story' ? 640 : 540);
+  ctx.fillText(formatShelfPrice(drop.priceCents), 88, format === 'story' ? 640 : 540);
 
   const badge = statusLabel(drop.status);
   ctx.fillStyle =

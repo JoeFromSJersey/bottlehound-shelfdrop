@@ -1,15 +1,35 @@
+import { createHash } from 'node:crypto';
 import {
   BedrockRuntimeClient,
-  InvokeModelCommand,
+  ConverseCommand,
 } from '@aws-sdk/client-bedrock-runtime';
+import { fromNodeProviderChain } from '@aws-sdk/credential-providers';
 import type { ExtractedBottle } from '../types.js';
+import { normalizeExtracted } from './extractNormalize.js';
+import { allowMockExtractor, isDeployedRuntime } from './runtime.js';
 
-/** Deterministic mock when Bedrock is not configured or image has no useful signal. */
+export class ExtractError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly cause?: unknown,
+  ) {
+    super(message);
+    this.name = 'ExtractError';
+  }
+}
+
+/** Deterministic mock for local dev/tests only (SHELFDROP_ALLOW_MOCK_EXTRACTOR=1). */
 export function mockExtractFromImage(
   buffer: Buffer,
   filename?: string,
 ): ExtractedBottle {
-  const seed = buffer.length + (filename?.length ?? 0);
+  const digest = createHash('sha256').update(buffer).digest();
+  const seed =
+    buffer.length +
+    (filename?.length ?? 0) +
+    digest.readUInt32BE(0) +
+    digest.readUInt32BE(4);
   const styles = ['Bourbon', 'Rye', 'Single Malt', 'Wheated Bourbon', 'Bottled-in-Bond'];
   const distilleries = [
     'Pine Barrens Distilling',
@@ -19,7 +39,7 @@ export function mockExtractFromImage(
   ];
   const names = [
     'Heritage Small Batch',
-    'Cooper\'s Cut',
+    "Cooper's Cut",
     'Amber Line Reserve',
     'Stillhouse Select',
   ];
@@ -40,7 +60,7 @@ export function mockExtractFromImage(
   };
 }
 
-function parseJsonFromModelText(text: string): ExtractedBottle | null {
+export function parseJsonFromModelText(text: string): ExtractedBottle | null {
   const match = text.match(/\{[\s\S]*\}/);
   if (!match) return null;
   try {
@@ -51,11 +71,16 @@ function parseJsonFromModelText(text: string): ExtractedBottle | null {
         : typeof raw.price === 'string'
           ? Math.round(parseFloat(raw.price.replace(/[^0-9.]/g, '')) * 100)
           : null;
+    const proofVal = raw.proof;
+    const proof =
+      typeof proofVal === 'number'
+        ? String(proofVal)
+        : String(raw.proof ?? '');
     return {
-      bottleName: String(raw.bottleName ?? raw.name ?? 'Unknown Bottle').slice(0, 120),
-      distillery: String(raw.distillery ?? raw.producer ?? 'Unknown Distillery').slice(0, 120),
+      bottleName: String(raw.bottleName ?? raw.name ?? '').slice(0, 120),
+      distillery: String(raw.distillery ?? raw.producer ?? '').slice(0, 120),
       style: String(raw.style ?? 'Spirits').slice(0, 80),
-      proof: String(raw.proof ?? ''),
+      proof,
       ageStatement: String(raw.ageStatement ?? raw.age ?? 'NAS').slice(0, 40),
       priceCents: price && !Number.isNaN(price) ? price : null,
     };
@@ -64,68 +89,147 @@ function parseJsonFromModelText(text: string): ExtractedBottle | null {
   }
 }
 
+function bedrockConfigured(): boolean {
+  return Boolean(process.env.BEDROCK_MODEL_ID);
+}
+
+function resolveBedrockRegion(): string {
+  const fallback = 'us-east-1'; // pragma: allowlist secret
+  return process.env.BEDROCK_REGION ?? process.env.AWS_REGION ?? fallback;
+}
+
+function imageFormat(mimeType: string): 'jpeg' | 'png' | 'webp' {
+  if (mimeType.includes('png')) return 'png';
+  if (mimeType.includes('webp')) return 'webp';
+  return 'jpeg';
+}
+
+const REAL_BRAND_MARKERS = [
+  'jack daniel',
+  'jim beam',
+  "maker's mark",
+  'makers mark',
+  'crown royal',
+  'buffalo trace',
+  'johnnie walker',
+  'jameson',
+  'fireball',
+];
+
+function likelyTrademarkHallucination(bottle: ExtractedBottle): boolean {
+  const hay = `${bottle.bottleName} ${bottle.distillery}`.toLowerCase();
+  return REAL_BRAND_MARKERS.some((m) => hay.includes(m));
+}
+
+const EXTRACT_PROMPT = `You read in-store whiskey/spirits shelf tag photos.
+If the image shows a whiskey or spirits bottle label or shelf tag, return ONLY valid JSON with keys:
+bottleName, distillery, style, proof (numeric strength only, no the word PROOF), ageStatement, priceCents (integer USD cents when a price is visible, otherwise null).
+Never invent or guess priceCents. If price is not visible, set priceCents to null.
+If there is no whiskey/spirits bottle or shelf tag (app logos, mascots, people, scenery, unrelated products), return ONLY: {"noBottle":true}
+Do not use famous commercial brand names unless they are clearly printed on the label in the photo.
+No markdown or extra text.`;
+
 export async function extractBottleFromImage(
   buffer: Buffer,
   mimeType: string,
   filename?: string,
-): Promise<{ data: ExtractedBottle; source: 'bedrock' | 'mock' }> {
-  const modelId = process.env.BEDROCK_MODEL_ID;
-  const region = process.env.AWS_REGION ?? process.env.BEDROCK_REGION;
-
-  const hasCreds =
-    process.env.AWS_ACCESS_KEY_ID ||
-    process.env.AWS_PROFILE ||
-    process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI ||
-    process.env.AWS_WEB_IDENTITY_TOKEN_FILE;
-
-  if (!modelId || !hasCreds || !region) {
-    return { data: mockExtractFromImage(buffer, filename), source: 'mock' };
+): Promise<
+  | { data: ExtractedBottle; source: 'bedrock' }
+  | { data: ExtractedBottle; source: 'mock' }
+  | { noBottle: true; source: 'bedrock' }
+> {
+  if (!bedrockConfigured()) {
+    if (allowMockExtractor()) {
+      return { data: mockExtractFromImage(buffer, filename), source: 'mock' };
+    }
+    console.error('[extract] BEDROCK_MODEL_ID is not set');
+    throw new ExtractError(
+      'Photo reading is not configured on this server. Enter bottle details manually.',
+      'bedrock_not_configured',
+    );
   }
+
+  const region = resolveBedrockRegion();
+  const modelId = process.env.BEDROCK_MODEL_ID!;
+
+  const runVision = async (prompt = EXTRACT_PROMPT): Promise<string> => {
+    const client = new BedrockRuntimeClient({
+      region,
+      credentials: fromNodeProviderChain(),
+    });
+    const res = await client.send(
+      new ConverseCommand({
+        modelId,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                image: { format: imageFormat(mimeType), source: { bytes: buffer } },
+              },
+              { text: prompt },
+            ],
+          },
+        ],
+        inferenceConfig: { maxTokens: 512, temperature: 0 },
+      }),
+    );
+    return res.output?.message?.content?.find((c) => 'text' in c)?.text ?? '';
+  };
 
   try {
-    const client = new BedrockRuntimeClient({ region });
-    const b64 = buffer.toString('base64');
-    const format = mimeType.includes('png') ? 'png' : 'jpeg';
-    const body = JSON.stringify({
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              image: { format, source: { bytes: b64 } },
-            },
-            {
-              text: `You extract whiskey/spirits shelf tag details from a photo. Return ONLY valid JSON with keys: bottleName, distillery, style, proof, ageStatement, priceCents (integer USD cents, or null). No markdown.`,
-            },
-          ],
-        },
-      ],
-      inferenceConfig: { maxTokens: 512, temperature: 0.1 },
-    });
-
-    const cmd = new InvokeModelCommand({
-      modelId,
-      contentType: 'application/json',
-      accept: 'application/json',
-      body: new TextEncoder().encode(body),
-    });
-    const res = await client.send(cmd);
-    const decoded = new TextDecoder().decode(res.body);
-    const outer = JSON.parse(decoded) as {
-      output?: { message?: { content?: Array<{ text?: string }> } };
-      content?: Array<{ text?: string }>;
-    };
-    const text =
-      outer.output?.message?.content?.[0]?.text ??
-      outer.content?.[0]?.text ??
-      decoded;
-  const parsed = parseJsonFromModelText(text);
-    if (parsed) {
-      return { data: parsed, source: 'bedrock' };
+    let text = await runVision();
+    const match = text.match(/\{[\s\S]*\}/);
+    if (match) {
+      try {
+        const raw = JSON.parse(match[0]) as { noBottle?: boolean };
+        if (raw.noBottle === true) {
+          return { noBottle: true, source: 'bedrock' };
+        }
+      } catch {
+        /* continue */
+      }
     }
-  } catch {
-    // fall through to mock
+    let parsed = parseJsonFromModelText(text);
+    if (!parsed?.bottleName && isDeployedRuntime()) {
+      text = await runVision(
+        `${EXTRACT_PROMPT}\nThe photo may be cropped. Read any visible bottle or label text even when the price tag is out of frame; set priceCents to null if no price is visible.`,
+      );
+      parsed = parseJsonFromModelText(text);
+    }
+    if (parsed?.bottleName) {
+      const data = normalizeExtracted(parsed);
+      if (isDeployedRuntime() && likelyTrademarkHallucination(data)) {
+        console.error('[extract] Rejected likely trademark hallucination:', data.bottleName);
+        return { noBottle: true, source: 'bedrock' };
+      }
+      return { data, source: 'bedrock' };
+    }
+    if (isDeployedRuntime()) {
+      console.error('[extract] Bedrock returned unusable JSON:', text.slice(0, 500));
+      throw new ExtractError(
+        'We could not read this photo clearly. Try better lighting, fill the frame with the label, or enter details by hand.',
+        'bedrock_unreadable',
+      );
+    }
+  } catch (err) {
+    if (err instanceof ExtractError) throw err;
+    console.error('[extract] Bedrock error:', err);
+    if (allowMockExtractor()) {
+      return { data: mockExtractFromImage(buffer, filename), source: 'mock' };
+    }
+    throw new ExtractError(
+      'Photo reading is temporarily unavailable. Enter details manually or try again in a moment.',
+      'bedrock_error',
+      err,
+    );
   }
 
-  return { data: mockExtractFromImage(buffer, filename), source: 'mock' };
+  if (allowMockExtractor()) {
+    return { data: mockExtractFromImage(buffer, filename), source: 'mock' };
+  }
+  throw new ExtractError(
+    'We could not read this photo clearly. Try again or enter details by hand.',
+    'bedrock_unreadable',
+  );
 }

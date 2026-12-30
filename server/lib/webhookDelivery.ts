@@ -1,6 +1,7 @@
-import { memoryStore } from '../store/memoryStore.js';
+import { getShelfStore } from '../store/shelfStore.js';
 import type { Drop, Store } from '../types.js';
 import { signWebhookPayload } from './webhook.js';
+import { assertSafeWebhookUrl } from './webhookUrl.js';
 
 export type WebhookEvent = 'drop.published' | 'drop.status_changed';
 
@@ -10,6 +11,7 @@ export async function dispatchWebhook(
   drop: Drop,
 ): Promise<void> {
   if (!store.webhookUrl) return;
+  await assertSafeWebhookUrl(store.webhookUrl);
   const secret = store.webhookSecret ?? '';
   const payload = {
     event,
@@ -42,6 +44,7 @@ export async function dispatchWebhook(
       headers,
       body,
       signal: AbortSignal.timeout(10000),
+      redirect: 'error',
     });
     statusCode = res.status;
     responseBody = (await res.text()).slice(0, 500);
@@ -50,7 +53,8 @@ export async function dispatchWebhook(
     responseBody = err instanceof Error ? err.message : 'Request failed';
   }
 
-  memoryStore.addWebhookDelivery({
+  const shelf = await getShelfStore();
+  await shelf.addWebhookDelivery({
     storeId: store.id,
     event,
     payload,

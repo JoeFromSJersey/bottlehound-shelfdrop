@@ -1,28 +1,13 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { PriceField } from '../components/PriceField';
 import { SnapToDrop } from '../components/SnapToDrop';
 import { StatusBadge } from '../components/StatusBadge';
 import { api } from '../lib/api';
-import { formatPrice, shelfUrl } from '../lib/format';
+import * as sessionAuth from '../lib/sessionAuth';
+import { EMPTY_DROP_DRAFT, type DropDraft } from '../lib/dropDraft';
+import { formatShelfPrice, shelfUrl } from '../lib/format';
 import type { Drop, DropStatus, Store } from '../types';
-
-type Draft = {
-  bottleName: string;
-  distillery: string;
-  style: string;
-  proof: string;
-  ageStatement: string;
-  priceCents: number;
-};
-
-const emptyDraft: Draft = {
-  bottleName: '',
-  distillery: '',
-  style: 'Bourbon',
-  proof: '',
-  ageStatement: 'NAS',
-  priceCents: 4999,
-};
 
 export function DashboardPage() {
   const [email, setEmail] = useState('');
@@ -31,7 +16,7 @@ export function DashboardPage() {
   const [stores, setStores] = useState<Store[]>([]);
   const [activeStore, setActiveStore] = useState<Store | null>(null);
   const [drops, setDrops] = useState<Drop[]>([]);
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [draft, setDraft] = useState<DropDraft>({ ...EMPTY_DROP_DRAFT });
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -62,12 +47,12 @@ export function DashboardPage() {
     e.preventDefault();
     try {
       if (mode === 'signup') {
-        await api.signUp(email, password);
-        setMessage('Account created — sign in below.');
+        await sessionAuth.signUp(email, password);
+        setMessage('Account created. Sign in below.');
         setMode('signin');
         return;
       }
-      const { user: u } = await api.signIn(email, password);
+      const u = await sessionAuth.signIn(email, password);
       setUser(u);
       setMessage(null);
     } catch (err) {
@@ -97,7 +82,7 @@ export function DashboardPage() {
     if (!activeStore) return;
     const { drop } = await api.createDrop(activeStore.id, draft);
     setDrops((prev) => [...prev, drop]);
-    setDraft(emptyDraft);
+    setDraft({ ...EMPTY_DROP_DRAFT });
     setMessage('Drop published');
   }
 
@@ -154,7 +139,8 @@ export function DashboardPage() {
           {message && <p style={{ color: '#f0ad4e' }}>{message}</p>}
         </form>
         <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '1rem' }}>
-          Local dev uses in-memory auth. Production uses Amplify Auth via the same UI hooks.
+          Accounts use Amplify Auth (email and password). Sessions are stored by the Amplify backend and survive
+          redeploys. If your project requires email verification, check the inbox before signing in.
         </p>
       </div>
     );
@@ -170,7 +156,7 @@ export function DashboardPage() {
         <button
           type="button"
           className="btn btn-ghost"
-          onClick={() => void api.signOut().then(() => setUser(null))}
+          onClick={() => void sessionAuth.signOut().then(() => setUser(null))}
         >
           Sign out
         </button>
@@ -203,7 +189,7 @@ export function DashboardPage() {
           </div>
           <div className="field">
             <label>Hours</label>
-            <input name="hours" placeholder="Mon–Sat 10–8" />
+            <input name="hours" placeholder="Mon-Sat 10-8" />
           </div>
           <button type="submit" className="btn btn-primary">
             Save store profile
@@ -227,29 +213,51 @@ export function DashboardPage() {
           {activeStore && (
             <div className="grid-2" style={{ alignItems: 'start' }}>
               <div style={{ display: 'grid', gap: '1rem' }}>
-                <SnapToDrop onDraft={(d) => setDraft({ ...d, priceCents: d.priceCents })} />
+                <SnapToDrop onDraft={(d) => setDraft(d)} />
                 <form className="card" onSubmit={(e) => void publishDrop(e)}>
                   <h3>Publish drop</h3>
-                  {Object.entries(draft).map(([key, val]) =>
-                    key === 'priceCents' ? (
-                      <div className="field" key={key}>
-                        <label>Price (cents)</label>
-                        <input
-                          type="number"
-                          value={draft.priceCents}
-                          onChange={(e) => setDraft({ ...draft, priceCents: Number(e.target.value) })}
-                        />
-                      </div>
-                    ) : (
-                      <div className="field" key={key}>
-                        <label>{key}</label>
-                        <input
-                          value={String(val)}
-                          onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-                        />
-                      </div>
-                    ),
-                  )}
+                  <div className="field">
+                    <label>Bottle name</label>
+                    <input
+                      value={draft.bottleName}
+                      onChange={(e) => setDraft({ ...draft, bottleName: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Distillery</label>
+                    <input
+                      value={draft.distillery}
+                      onChange={(e) => setDraft({ ...draft, distillery: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid-2">
+                    <div className="field">
+                      <label>Style</label>
+                      <input
+                        value={draft.style}
+                        onChange={(e) => setDraft({ ...draft, style: e.target.value })}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Proof</label>
+                      <input
+                        value={draft.proof}
+                        onChange={(e) => setDraft({ ...draft, proof: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label>Age statement</label>
+                    <input
+                      value={draft.ageStatement}
+                      onChange={(e) => setDraft({ ...draft, ageStatement: e.target.value })}
+                    />
+                  </div>
+                  <PriceField
+                    id="publish-price"
+                    cents={draft.priceCents}
+                    onChangeCents={(priceCents) => setDraft({ ...draft, priceCents })}
+                  />
                   <button type="submit" className="btn btn-primary">
                     Publish to shelf
                   </button>
@@ -282,7 +290,8 @@ export function DashboardPage() {
                         }}
                       >
                         <span>
-                          {drop.bottleName} — {formatPrice(drop.priceCents)} <StatusBadge status={drop.status} />
+                          {drop.bottleName} · {formatShelfPrice(drop.priceCents)}{' '}
+                          <StatusBadge status={drop.status} />
                         </span>
                         <button type="button" className="btn btn-ghost" onClick={() => void cycleStatus(drop)}>
                           Toggle

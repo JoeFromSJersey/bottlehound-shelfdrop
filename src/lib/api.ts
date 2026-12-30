@@ -1,4 +1,6 @@
+import type { DropDraft } from './dropDraft';
 import type { Drop, DropStatus, ExtractedBottle, Store } from '../types';
+import { authHeaders } from './sessionAuth';
 
 const API = '/api';
 
@@ -8,53 +10,33 @@ async function json<T>(res: Response): Promise<T> {
   return data;
 }
 
+async function ownerFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const auth = await authHeaders();
+  for (const [k, v] of Object.entries(auth)) headers.set(k, v);
+  return fetch(`${API}${path}`, { ...init, headers, credentials: 'include' });
+}
+
 export const api = {
   health: async () => json<{ ok: boolean }>(await fetch(`${API}/health`)),
 
   getStore: async (slug: string) =>
     json<{ store: Store; drops: Drop[] }>(await fetch(`${API}/stores/${slug}`)),
 
-  signUp: async (email: string, password: string) =>
-    json<{ user: { id: string; email: string } }>(
-      await fetch(`${API}/auth/sign-up`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      }),
-    ),
-
-  signIn: async (email: string, password: string) =>
-    json<{ user: { id: string; email: string }; token: string }>(
-      await fetch(`${API}/auth/sign-in`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ email, password }),
-      }),
-    ),
-
-  signOut: async () => {
-    await fetch(`${API}/auth/sign-out`, { method: 'POST', credentials: 'include' });
-  },
-
   me: async () => {
     try {
-      return await json<{ user: { id: string; email: string } }>(
-        await fetch(`${API}/auth/me`, { credentials: 'include' }),
-      );
+      return await json<{ user: { id: string; email: string } }>(await ownerFetch('/auth/me'));
     } catch {
       return null;
     }
   },
 
-  myStores: async () =>
-    json<{ stores: Store[] }>(await fetch(`${API}/me/stores`, { credentials: 'include' })),
+  myStores: async () => json<{ stores: Store[] }>(await ownerFetch('/me/stores')),
 
   createStore: async (body: Partial<Store>) =>
     json<{ store: Store }>(
-      await fetch(`${API}/me/stores`, {
+      await ownerFetch('/me/stores', {
         method: 'POST',
-        credentials: 'include',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
       }),
@@ -62,19 +44,17 @@ export const api = {
 
   updateStore: async (storeId: string, body: Partial<Store>) =>
     json<{ store: Store }>(
-      await fetch(`${API}/me/stores/${storeId}`, {
+      await ownerFetch(`/me/stores/${storeId}`, {
         method: 'PATCH',
-        credentials: 'include',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
       }),
     ),
 
-  createDrop: async (storeId: string, body: Record<string, unknown>) =>
+  createDrop: async (storeId: string, body: DropDraft) =>
     json<{ drop: Drop }>(
-      await fetch(`${API}/me/stores/${storeId}/drops`, {
+      await ownerFetch(`/me/stores/${storeId}/drops`, {
         method: 'POST',
-        credentials: 'include',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
       }),
@@ -82,9 +62,8 @@ export const api = {
 
   setDropStatus: async (dropId: string, status: DropStatus) =>
     json<{ drop: Drop }>(
-      await fetch(`${API}/me/drops/${dropId}/status`, {
+      await ownerFetch(`/me/drops/${dropId}/status`, {
         method: 'PATCH',
-        credentials: 'include',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ status }),
       }),
@@ -94,30 +73,32 @@ export const api = {
     const fd = new FormData();
     fd.append('photo', file);
     const res = await fetch(`${API}/extract`, { method: 'POST', body: fd });
-    return json<{ data: ExtractedBottle; source: string }>(res);
+    const data = (await res.json()) as {
+      data?: ExtractedBottle;
+      source?: string;
+      error?: string;
+      code?: string;
+    };
+    if (!res.ok) {
+      throw new Error(data.error ?? res.statusText);
+    }
+    if (!data.data) {
+      throw new Error(data.error ?? 'Could not read photo');
+    }
+    return { data: data.data, source: data.source ?? 'unknown' };
   },
 
   webhookTest: async (storeId: string) =>
-    json<{ ok: boolean }>(
-      await fetch(`${API}/me/stores/${storeId}/webhook-test`, {
-        method: 'POST',
-        credentials: 'include',
-      }),
-    ),
+    json<{ ok: boolean }>(await ownerFetch(`/me/stores/${storeId}/webhook-test`, { method: 'POST' })),
 
   webhookDeliveries: async (storeId: string) =>
     json<{ deliveries: Array<Record<string, unknown>> }>(
-      await fetch(`${API}/me/stores/${storeId}/webhook-deliveries`, {
-        credentials: 'include',
-      }),
+      await ownerFetch(`/me/stores/${storeId}/webhook-deliveries`),
     ),
 
   rotateWebhookSecret: async (storeId: string) =>
     json<{ webhookSecret: string }>(
-      await fetch(`${API}/me/stores/${storeId}/rotate-webhook-secret`, {
-        method: 'POST',
-        credentials: 'include',
-      }),
+      await ownerFetch(`/me/stores/${storeId}/rotate-webhook-secret`, { method: 'POST' }),
     ),
 
   resetDemo: async () =>
