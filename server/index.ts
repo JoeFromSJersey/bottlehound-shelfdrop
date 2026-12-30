@@ -1,4 +1,3 @@
-import { timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cookieParser from 'cookie-parser';
@@ -11,12 +10,7 @@ import {
   checkDemoResetRate,
   checkDemoToggleRate,
 } from './lib/demoGuard.js';
-import { getClientIp, getClientIpDiagnostics, trustProxyHops } from './lib/clientIp.js';
-import {
-  drainPreviewIdentityLog,
-  isPreviewIdentityLogAvailable,
-  recordExtractIdentity,
-} from './lib/previewIdentityLog.js';
+import { getClientIp, trustProxyHops } from './lib/clientIp.js';
 import { isHttpError, ServiceUnavailableError } from './lib/serviceErrors.js';
 import { validateDropFields, validateStoreCreate, validateStorePatch } from './lib/validateInput.js';
 import { toPublicFeed } from './lib/feed.js';
@@ -51,53 +45,8 @@ export function createApp() {
   app.use(cookieParser());
   app.use(express.json({ limit: '1mb' }));
 
-  app.get('/api/health', (req, res) => {
-    const payload: Record<string, unknown> = {
-      ok: true,
-      service: 'shelfdrop',
-      version: '0.1.0-alpha',
-    };
-    /** Preview measurement only — remove before production merge. */
-    const secret = process.env.SHELFDROP_RATE_LIMIT_SECRET ?? '';
-    const probe = req.headers['x-shelfdrop-diag'];
-    if (secret && typeof probe === 'string' && probe.length === secret.length) {
-      let match = false;
-      try {
-        match = timingSafeEqual(Buffer.from(probe), Buffer.from(secret));
-      } catch {
-        match = false;
-      }
-      if (match) {
-        payload.clientIdentity = getClientIpDiagnostics(req);
-        payload.chosenIp = getClientIp(req);
-      }
-    }
-    res.json(payload);
-  });
-
-  app.get('/api/_preview/identity-log', (req, res) => {
-    if (!isPreviewIdentityLogAvailable(req)) {
-      res.status(404).json({ error: 'not found', code: 'not_found' });
-      return;
-    }
-    const secret = process.env.SHELFDROP_RATE_LIMIT_SECRET ?? '';
-    const raw = req.headers.authorization ?? '';
-    const token = raw.startsWith('Bearer ') ? raw.slice(7) : '';
-    if (!secret || token.length !== secret.length) {
-      res.status(401).json({ error: 'unauthorized', code: 'unauthorized' });
-      return;
-    }
-    let ok = false;
-    try {
-      ok = timingSafeEqual(Buffer.from(token), Buffer.from(secret));
-    } catch {
-      ok = false;
-    }
-    if (!ok) {
-      res.status(401).json({ error: 'unauthorized', code: 'unauthorized' });
-      return;
-    }
-    res.json({ entries: drainPreviewIdentityLog() });
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, service: 'shelfdrop', version: '0.1.0-alpha' });
   });
 
   app.use(async (_req, _res, next) => {
@@ -480,9 +429,7 @@ export function createApp() {
 
   app.post('/api/extract', upload.single('photo'), async (req, res) => {
     try {
-      const clientIp = getClientIp(req);
-      recordExtractIdentity(req, clientIp);
-      await checkExtractRateLimit(clientIp);
+      await checkExtractRateLimit(getClientIp(req));
       const file = req.file;
       if (!file) {
         res.status(400).json({ error: 'photo file required', code: 'missing_file' });

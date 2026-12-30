@@ -114,11 +114,14 @@ export function getClientIp(req: Request): string {
     const cfRaw = diag.cloudFrontViewerAddress;
     const cfIp = cfRaw ? parseIpToken(cfRaw.trim()) : null;
     const cfOk = cfIp && !isInfrastructureHop(cfIp);
-    if (cfOk && (!xffViewer || xffViewer === cfIp || isInfrastructureHop(xffViewer))) {
+    const firstHop = diag.xffParts[0];
+    if (cfOk && firstHop === cfIp) {
       return cfIp;
     }
     if (xffViewer) return xffViewer;
-    if (cfOk) return cfIp;
+    if (cfOk && (!xffViewer || isInfrastructureHop(xffViewer))) {
+      return cfIp;
+    }
   }
 
   const xff = diag.xForwardedForRaw;

@@ -4,7 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { splitXForwardedFor, viewerIpFromXffPartsSkippingAws } from './clientIp.js';
 
 type FixtureFile = {
-  cases: { name: string; chains: string[]; expectedViewer: string }[];
+  cases: {
+    name: string;
+    chains: string[];
+    expectedViewer?: string;
+    expectedViewerFromWalk?: string | null;
+  }[];
 };
 
 const fixtures = JSON.parse(
@@ -15,7 +20,12 @@ describe('captured XFF chains', () => {
   for (const c of fixtures.cases) {
     it(c.name, () => {
       for (const chain of c.chains) {
-        expect(viewerIpFromXffPartsSkippingAws(splitXForwardedFor(chain))).toBe(c.expectedViewer);
+        const walk = viewerIpFromXffPartsSkippingAws(splitXForwardedFor(chain));
+        if (c.expectedViewerFromWalk !== undefined) {
+          expect(walk).toBe(c.expectedViewerFromWalk);
+        } else {
+          expect(walk).toBe(c.expectedViewer);
+        }
       }
     });
   }

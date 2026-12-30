@@ -27,3 +27,4 @@ dist-server/
 
 # Test
 coverage/server/lib/awsIpRanges.bundle.ts
+server/lib/awsIpRanges.bundle.ts

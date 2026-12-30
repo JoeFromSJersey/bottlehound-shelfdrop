@@ -71,6 +71,22 @@ describe('getClientIp on deployed (AWS skip walk)', () => {
     expect(res.body.ip).toBe(viewer);
   });
 
+  it('uses leftmost public XFF hop on Amplify (residential viewer)', async () => {
+    process.env.SHELFDROP_ALLOW_MOCK_EXTRACTOR = '0';
+    process.env.AMPLIFY_BACKEND_URL = 'https://test.backend.amplify.app';
+    const app = express();
+    app.get('/ip', (req, res) => res.json({ ip: getClientIp(req) }));
+
+    const viewer = '198.51.100.70';
+    const chain = `${viewer}, 15.158.41.82, 10.2.74.61, 52.3.8.126`;
+    const res = await request(app)
+      .get('/ip')
+      .set('CloudFront-Viewer-Address', `${viewer}:12345`)
+      .set('X-Forwarded-For', chain);
+
+    expect(res.body.ip).toBe(viewer);
+  });
+
   it('stable when only forged X-Forwarded-For prefixes differ', async () => {
     process.env.SHELFDROP_ALLOW_MOCK_EXTRACTOR = '0';
     process.env.AMPLIFY_BACKEND_URL = 'https://test.backend.amplify.app';
