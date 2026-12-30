@@ -37,7 +37,7 @@ describe('clientIpFromXForwardedFor (Amplify-shaped chains)', () => {
 });
 
 describe('getClientIp', () => {
-  it('on deployed, ignores forged CloudFront-Viewer-Address and uses X-Forwarded-For', async () => {
+  it('on deployed, Express trust-proxy extracts viewer (4th from end) and ignores forged CF header', async () => {
     process.env.SHELFDROP_TRUST_PROXY_HOPS = '4';
     process.env.SHELFDROP_DEPLOYED = '1';
     const app = express();
@@ -55,7 +55,7 @@ describe('getClientIp', () => {
     delete process.env.SHELFDROP_DEPLOYED;
   });
 
-  it('does not treat each forged X-Forwarded-For prefix as a new visitor without CloudFront header', async () => {
+  it('matches viewer when only forged X-Forwarded-For prefixes differ (Amplify-shaped chain)', async () => {
     process.env.SHELFDROP_TRUST_PROXY_HOPS = '4';
     process.env.SHELFDROP_DEPLOYED = '1';
     const app = express();

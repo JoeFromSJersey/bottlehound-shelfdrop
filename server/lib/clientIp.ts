@@ -52,12 +52,16 @@ export function clientIpFromXForwardedFor(xff: string, hopsFromEnd = trustProxyH
 /**
  * Client IP for rate limiting behind Amplify / CloudFront.
  *
- * On deployed Amplify compute, the viewer address is the fourth `X-Forwarded-For` hop from the
- * end (platform proxies are the last three). Client-supplied prefixes do not move that index.
- * `CloudFront-Viewer-Address` is not used on deploy: Amplify does not guarantee it overwrites
- * viewer-supplied values on every route.
+ * On deployed Amplify compute, use Express `req.ip` with `trust proxy` set to four hops so the
+ * framework extracts the viewer from `X-Forwarded-For`. Do not trust client `CloudFront-Viewer-Address`
+ * or raw socket addresses. Locally, fall back to manual XFF parsing or `req.ip`.
  */
 export function getClientIp(req: Request): string {
+  if (isDeployedRuntime() || trustProxyHops() > 1) {
+    const viaExpress = req.ip?.replace(/^::ffff:/, '').trim();
+    if (viaExpress) return viaExpress;
+  }
+
   const xff = req.headers['x-forwarded-for'];
   if (typeof xff === 'string' && xff.trim()) {
     const fromChain = clientIpFromXForwardedFor(xff);
@@ -74,7 +78,7 @@ export function getClientIp(req: Request): string {
 
   const sock = req.socket?.remoteAddress?.replace(/^::ffff:/, '') ?? '';
   if (sock) return sock;
-  return req.ip?.replace(/^::ffff:/, '') ?? 'unknown';
+  return 'unknown';
 }
 
 export function hashIpForDiagnostics(ip: string): string {

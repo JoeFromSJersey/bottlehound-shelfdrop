@@ -58,8 +58,7 @@ export function createApp() {
     res.json({ ok: true, service: 'shelfdrop', version: '0.1.0-alpha' });
   });
 
-  /** Preview-only: hashed header chain diagnostics (set SHELFDROP_RATE_LIMIT_DIAG=1). */
-  app.get('/api/_diag/client-identity', async (req, res) => {
+  async function clientIdentityDiag(req: express.Request, res: express.Response) {
     if (process.env.SHELFDROP_RATE_LIMIT_DIAG !== '1') {
       res.status(404).json({ error: 'not_found' });
       return;
@@ -89,6 +88,7 @@ export function createApp() {
       }
     }
     res.json({
+      method: req.method,
       trustHops: trustProxyHops(),
       hasCloudFrontViewer: typeof req.headers['cloudfront-viewer-address'] === 'string',
       xffPartCount: parts.length,
@@ -102,6 +102,23 @@ export function createApp() {
       reqIpHash: hashIpForDiagnostics(req.ip ?? ''),
       rateCounterSummary,
     });
+  }
+
+  /** Preview-only: hashed header chain diagnostics (set SHELFDROP_RATE_LIMIT_DIAG=1). */
+  app.get('/api/_diag/client-identity', async (req, res) => {
+    if (process.env.SHELFDROP_RATE_LIMIT_DIAG !== '1') {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    await clientIdentityDiag(req, res);
+  });
+
+  app.post('/api/_diag/client-identity', async (req, res) => {
+    if (process.env.SHELFDROP_RATE_LIMIT_DIAG !== '1') {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    await clientIdentityDiag(req, res);
   });
 
   app.use(async (_req, _res, next) => {
